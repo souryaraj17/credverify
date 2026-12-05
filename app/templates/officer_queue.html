@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "macros.html" import status_badge %}
+{% block title %}Officer Queue - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Officer Application Queue</h1>
+        <p class="text-muted small mb-0">
+            Currently sorted FIFO (oldest first). Future SLA priority ranking plugs in here.
+        </p>
+    </div>
+    <a href="/officer/audit" class="btn btn-outline-dark btn-sm">View Audit Log</a>
+</div>
+
+<div class="mb-3 d-flex flex-wrap gap-2">
+    <a href="/officer/applications"
+       class="btn btn-sm {% if not active_status %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+        All
+    </a>
+    {% for s in statuses %}
+        <a href="/officer/applications?status={{ s }}"
+           class="btn btn-sm {% if active_status == s %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+            {{ s.replace('_', ' ')|title }}
+        </a>
+    {% endfor %}
+</div>
+
+<div class="card card-shadow">
+    <div class="card-body p-0">
+        {% if applications %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Customer</th>
+                            <th>Purpose</th>
+                            <th class="text-end">Amount</th>
+                            <th>Tenure</th>
+                            <th class="text-end">Income/mo</th>
+                            <th>Status</th>
+                            <th>Submitted</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for app in applications %}
+                        <tr>
+                            <td class="fw-semibold">#{{ app.id }}</td>
+                            <td>
+                                <div>{{ app.customer.full_name }}</div>
+                                <div class="small text-muted">{{ app.customer.email }}</div>
+                            </td>
+                            <td>{{ app.loan_purpose }}</td>
+                            <td class="text-end">&#8377;{{ "{:,.2f}".format(app.amount_requested) }}</td>
+                            <td>{{ app.tenure_months }} mos</td>
+                            <td class="text-end">&#8377;{{ "{:,.2f}".format(app.monthly_income) }}</td>
+                            <td>{{ status_badge(app.status) }}</td>
+                            <td class="small text-muted">{{ app.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+                            <td class="text-end">
+                                <a href="/officer/applications/{{ app.id }}" class="btn btn-sm btn-primary">
+                                    Review
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                No applications match the selected filter.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

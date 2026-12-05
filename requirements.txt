@@ -1,0 +1,11 @@
+fastapi==0.165.2
+uvicorn==0.55.0
+jinja2==3.1.6
+sqlalchemy==2.1.10
+passlib==1.9.6
+bcrypt==4.0.1
+python-multipart==0.0.34
+itsdangerous==2.2.0
+python-dotenv==1.2.4
+pytest==9.2.0
+httpx==0.29.0

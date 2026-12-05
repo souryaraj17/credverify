@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% from "macros.html" import status_badge, emi_schedule_table %}
+{% block title %}Review Application #{{ application.id }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">
+            Review Application #{{ application.id }} {{ status_badge(application.status) }}
+        </h1>
+        <p class="text-muted mb-0">
+            Applicant: <strong>{{ application.customer.full_name }}</strong> ({{ application.customer.email }})
+        </p>
+    </div>
+    <a href="/officer/applications" class="btn btn-outline-secondary btn-sm">Back to Queue</a>
+</div>
+
+{% if errors.get('__all__') %}
+    <div class="alert alert-danger">{{ errors.get('__all__') }}</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card card-shadow h-100">
+            <div class="card-header bg-white fw-semibold">Applicant &amp; Loan Summary</div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5 text-muted">Loan Purpose</dt>
+                    <dd class="col-sm-7">{{ application.loan_purpose }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Amount Requested</dt>
+                    <dd class="col-sm-7 fw-semibold">&#8377;{{ "{:,.2f}".format(application.amount_requested) }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Tenure</dt>
+                    <dd class="col-sm-7">{{ application.tenure_months }} months</dd>
+
+                    <dt class="col-sm-5 text-muted">Interest Rate</dt>
+                    <dd class="col-sm-7">{{ application.interest_rate or default_annual_rate }}% p.a.</dd>
+
+                    <dt class="col-sm-5 text-muted">Calculated EMI</dt>
+                    <dd class="col-sm-7 fw-semibold text-primary">
+                        {% if application.emi is not none %}
+                            &#8377;{{ "{:,.2f}".format(application.emi) }}
+                        {% else %}
+                            &mdash;
+                        {% endif %}
+                    </dd>
+
+                    <dt class="col-sm-5 text-muted">Monthly Income</dt>
+                    <dd class="col-sm-7">&#8377;{{ "{:,.2f}".format(application.monthly_income) }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Employment</dt>
+                    <dd class="col-sm-7">{{ application.employment_type }} ({{ application.years_employed }} yrs)</dd>
+
+                    <dt class="col-sm-5 text-muted">Applicant Age</dt>
+                    <dd class="col-sm-7">{{ application.age }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Risk Score (Future ML)</dt>
+                    <dd class="col-sm-7 text-muted">
+                        {{ application.risk_score if application.risk_score is not none else "Not yet scored (base build)" }}
+                    </dd>
+
+                    <dt class="col-sm-5 text-muted">Tamper Score (Future ELA)</dt>
+                    <dd class="col-sm-7 text-muted">
+                        {{ application.tamper_score if application.tamper_score is not none else "Not yet checked (base build)" }}
+                    </dd>
+
+                    <dt class="col-sm-5 text-muted">Priority Score (Future SLA)</dt>
+                    <dd class="col-sm-7 text-muted">
+                        {{ application.priority_score if application.priority_score is not none else "Not yet ranked (base build)" }}
+                    </dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card card-shadow mb-4">
+            <div class="card-header bg-white fw-semibold">Supporting Documents</div>
+            <div class="card-body">
+                {% if application.documents %}
+                    <ul class="list-group list-group-flush">
+                        {% for doc in application.documents %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                            <div>
+                                <div class="fw-semibold text-capitalize">{{ doc.doc_type.replace('_', ' ') }}</div>
+                                <div class="small text-muted">
+                                    {{ doc.original_filename }} ({{ "{:.1f}".format(doc.size_bytes / 1024) }} KB)
+                                </div>
+                            </div>
+                            <a href="/documents/{{ doc.id }}/download" class="btn btn-sm btn-outline-primary">
+                                Download
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0">No documents uploaded.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card card-shadow">
+            <div class="card-header bg-white fw-semibold">Officer Action</div>
+            <div class="card-body">
+                {% if application.status == "submitted" %}
+                    <p class="text-muted small">
+                        Move this application into <strong>Under Review</strong> before recording an approval or rejection decision.
+                    </p>
+                    <form method="post" action="/officer/applications/{{ application.id }}/review">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit" class="btn btn-primary">Start Review</button>
+                    </form>
+                {% elif application.status == "under_review" %}
+                    <form method="post" action="/officer/applications/{{ application.id }}/decision" novalidate>
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                        <div class="mb-3">
+                            <label class="form-label d-block">Decision</label>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input {% if errors.decision %}is-invalid{% endif %}"
+                                       type="radio" name="decision" id="decision_approve" value="approved"
+                                       {% if form_data.get('decision') == 'approved' %}checked{% endif %}>
+                                <label class="form-check-label text-success fw-semibold" for="decision_approve">
+                                    Approve
+                                </label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input {% if errors.decision %}is-invalid{% endif %}"
+                                       type="radio" name="decision" id="decision_reject" value="rejected"
+                                       {% if form_data.get('decision') == 'rejected' %}checked{% endif %}>
+                                <label class="form-check-label text-danger fw-semibold" for="decision_reject">
+                                    Reject
+                                </label>
+                            </div>
+                            {% if errors.decision %}
+                                <div class="text-danger small mt-1">{{ errors.decision }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="reason" class="form-label">
+                                Decision Reason <span class="text-danger">*</span>
+                            </label>
+                            <textarea class="form-control {% if errors.reason %}is-invalid{% endif %}"
+                                      id="reason" name="reason" rows="3" required
+                                      placeholder="Explain the verification findings or credit decision...">{{ form_data.get('reason', '') }}</textarea>
+                            {% if errors.reason %}
+                                <div class="invalid-feedback">{{ errors.reason }}</div>
+                            {% endif %}
+                        </div>
+
+                        <button type="submit" class="btn btn-dark">Submit Decision</button>
+                    </form>
+                {% else %}
+                    <div class="alert {% if application.status == 'approved' %}alert-success{% else %}alert-danger{% endif %} mb-0">
+                        <div class="fw-semibold">Decision: {{ application.status|title }}</div>
+                        <div class="mt-1"><strong>Reason:</strong> {{ application.decision_reason }}</div>
+                        {% if application.officer %}
+                            <div class="small mt-1">Reviewed by: {{ application.officer.full_name }}</div>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card card-shadow">
+    <div class="card-header bg-white fw-semibold">EMI Repayment Schedule</div>
+    <div class="card-body p-0">
+        {% if application.emi_schedule %}
+            {{ emi_schedule_table(application.emi_schedule) }}
+        {% else %}
+            <p class="text-muted p-4 mb-0">No repayment schedule generated.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

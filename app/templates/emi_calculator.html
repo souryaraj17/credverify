@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "macros.html" import emi_schedule_table %}
+{% block title %}EMI Calculator - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card card-shadow">
+            <div class="card-header bg-white fw-semibold">EMI Calculator</div>
+            <div class="card-body">
+                <form method="post" action="/emi-calculator" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                    <div class="mb-3">
+                        <label for="amount" class="form-label">Loan Amount (&#8377;)</label>
+                        <input type="number" step="0.01" min="1"
+                               class="form-control {% if errors.amount %}is-invalid{% endif %}"
+                               id="amount" name="amount" required
+                               value="{{ form_data.get('amount', '100000') }}">
+                        {% if errors.amount %}
+                            <div class="invalid-feedback">{{ errors.amount }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="annual_rate" class="form-label">Annual Interest Rate (%)</label>
+                        <input type="number" step="0.01" min="0" max="100"
+                               class="form-control {% if errors.annual_rate %}is-invalid{% endif %}"
+                               id="annual_rate" name="annual_rate" required
+                               value="{{ form_data.get('annual_rate', default_annual_rate) }}">
+                        {% if errors.annual_rate %}
+                            <div class="invalid-feedback">{{ errors.annual_rate }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="tenure_months" class="form-label">Tenure (Months)</label>
+                        <input type="number" min="1" max="480"
+                               class="form-control {% if errors.tenure_months %}is-invalid{% endif %}"
+                               id="tenure_months" name="tenure_months" required
+                               value="{{ form_data.get('tenure_months', '12') }}">
+                        {% if errors.tenure_months %}
+                            <div class="invalid-feedback">{{ errors.tenure_months }}</div>
+                        {% endif %}
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Calculate Schedule</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        {% if summary %}
+            <div class="row g-3 mb-4">
+                <div class="col-sm-4">
+                    <div class="card card-shadow text-center p-3">
+                        <div class="small text-muted">Monthly EMI</div>
+                        <div class="h4 text-primary fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.emi) }}</div>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="card card-shadow text-center p-3">
+                        <div class="small text-muted">Total Interest</div>
+                        <div class="h4 fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.total_interest) }}</div>
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="card card-shadow text-center p-3">
+                        <div class="small text-muted">Total Payment</div>
+                        <div class="h4 fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.total_payment) }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card card-shadow">
+                <div class="card-header bg-white fw-semibold">
+                    Amortization Schedule ({{ summary.tenure_months }} months @ {{ summary.annual_rate }}% p.a.)
+                </div>
+                <div class="card-body p-0">
+                    {{ emi_schedule_table(summary.schedule) }}
+                </div>
+            </div>
+        {% else %}
+            <div class="card card-shadow p-4 text-center text-muted">
+                Enter valid loan inputs on the left to generate your repayment schedule.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

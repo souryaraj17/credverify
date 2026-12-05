@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% from "macros.html" import status_badge, emi_schedule_table %}
+{% block title %}Application #{{ application.id }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Application #{{ application.id }} {{ status_badge(application.status) }}</h1>
+        <p class="text-muted mb-0">Submitted on {{ application.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</p>
+    </div>
+    <a href="/dashboard" class="btn btn-outline-secondary btn-sm">Back to My Applications</a>
+</div>
+
+<div class="card card-shadow mb-4">
+    <div class="card-header bg-white fw-semibold">Status Timeline</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="timeline-step {% if application.status == 'submitted' %}active{% else %}completed{% endif %}">
+                    <div class="fw-semibold">1. Submitted</div>
+                    <div class="small text-muted">Application &amp; documents received</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="timeline-step {% if application.status == 'under_review' %}active{% elif application.status in ['approved', 'rejected'] %}completed{% endif %}">
+                    <div class="fw-semibold">2. Under Review</div>
+                    <div class="small text-muted">Officer verifying details &amp; documents</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="timeline-step {% if application.status == 'approved' %}completed{% elif application.status == 'rejected' %}rejected{% endif %}">
+                    <div class="fw-semibold">
+                        3. {% if application.status == 'approved' %}Approved{% elif application.status == 'rejected' %}Rejected{% else %}Final Decision{% endif %}
+                    </div>
+                    <div class="small text-muted">
+                        {% if application.decision_reason %}
+                            {{ application.decision_reason }}
+                        {% else %}
+                            Awaiting officer decision
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card card-shadow h-100">
+            <div class="card-header bg-white fw-semibold">Loan &amp; Applicant Details</div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5 text-muted">Loan Purpose</dt>
+                    <dd class="col-sm-7">{{ application.loan_purpose }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Amount Requested</dt>
+                    <dd class="col-sm-7 fw-semibold">&#8377;{{ "{:,.2f}".format(application.amount_requested) }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Tenure</dt>
+                    <dd class="col-sm-7">{{ application.tenure_months }} months</dd>
+
+                    <dt class="col-sm-5 text-muted">Interest Rate</dt>
+                    <dd class="col-sm-7">{{ application.interest_rate or default_annual_rate }}% p.a.</dd>
+
+                    <dt class="col-sm-5 text-muted">Estimated Monthly EMI</dt>
+                    <dd class="col-sm-7 fw-semibold text-primary">
+                        {% if application.emi is not none %}
+                            &#8377;{{ "{:,.2f}".format(application.emi) }}
+                        {% else %}
+                            &mdash;
+                        {% endif %}
+                    </dd>
+
+                    <dt class="col-sm-5 text-muted">Monthly Income</dt>
+                    <dd class="col-sm-7">&#8377;{{ "{:,.2f}".format(application.monthly_income) }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Employment</dt>
+                    <dd class="col-sm-7">{{ application.employment_type }} ({{ application.years_employed }} yrs)</dd>
+
+                    <dt class="col-sm-5 text-muted">Applicant Age</dt>
+                    <dd class="col-sm-7">{{ application.age }}</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card card-shadow h-100">
+            <div class="card-header bg-white fw-semibold">Uploaded Documents</div>
+            <div class="card-body">
+                {% if application.documents %}
+                    <ul class="list-group list-group-flush">
+                        {% for doc in application.documents %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                            <div>
+                                <div class="fw-semibold text-capitalize">{{ doc.doc_type.replace('_', ' ') }}</div>
+                                <div class="small text-muted">
+                                    {{ doc.original_filename }} ({{ "{:.1f}".format(doc.size_bytes / 1024) }} KB)
+                                </div>
+                            </div>
+                            <a href="/documents/{{ doc.id }}/download" class="btn btn-sm btn-outline-primary">
+                                Download
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0">No documents attached to this application.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card card-shadow">
+    <div class="card-header bg-white fw-semibold">EMI Repayment Schedule</div>
+    <div class="card-body p-0">
+        {% if application.emi_schedule %}
+            {{ emi_schedule_table(application.emi_schedule) }}
+        {% else %}
+            <p class="text-muted p-4 mb-0">No repayment schedule generated.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

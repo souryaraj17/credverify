@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Apply for a Loan - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h1 class="h3 mb-0">Loan Application Form</h1>
+            <a href="/dashboard" class="btn btn-outline-secondary btn-sm">Back to Dashboard</a>
+        </div>
+
+        <div class="card card-shadow">
+            <div class="card-body p-4">
+                <p class="text-muted small mb-4">
+                    Standard base annual interest rate: <strong>{{ default_annual_rate }}%</strong> p.a.
+                    Allowed documents: JPG, JPEG, PNG, PDF (max 5 MB each).
+                </p>
+
+                <form method="post" action="/apply" enctype="multipart/form-data" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="loan_purpose" class="form-label">Loan Purpose</label>
+                            <select class="form-select {% if errors.loan_purpose %}is-invalid{% endif %}"
+                                    id="loan_purpose" name="loan_purpose" required>
+                                <option value="">Select purpose...</option>
+                                {% for p in purposes %}
+                                    <option value="{{ p }}" {% if form_data.get('loan_purpose') == p %}selected{% endif %}>
+                                        {{ p }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                            {% if errors.loan_purpose %}
+                                <div class="invalid-feedback">{{ errors.loan_purpose }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="amount_requested" class="form-label">Amount Requested (&#8377;)</label>
+                            <input type="number" step="0.01" min="1"
+                                   class="form-control {% if errors.amount_requested %}is-invalid{% endif %}"
+                                   id="amount_requested" name="amount_requested" required
+                                   value="{{ form_data.get('amount_requested', '') }}">
+                            {% if errors.amount_requested %}
+                                <div class="invalid-feedback">{{ errors.amount_requested }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="tenure_months" class="form-label">Tenure (Months)</label>
+                            <select class="form-select {% if errors.tenure_months %}is-invalid{% endif %}"
+                                    id="tenure_months" name="tenure_months" required>
+                                <option value="">Select tenure...</option>
+                                {% for t in tenures %}
+                                    <option value="{{ t }}" {% if form_data.get('tenure_months')|string == t|string %}selected{% endif %}>
+                                        {{ t }} months
+                                    </option>
+                                {% endfor %}
+                            </select>
+                            {% if errors.tenure_months %}
+                                <div class="invalid-feedback">{{ errors.tenure_months }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="monthly_income" class="form-label">Monthly Income (&#8377;)</label>
+                            <input type="number" step="0.01" min="1"
+                                   class="form-control {% if errors.monthly_income %}is-invalid{% endif %}"
+                                   id="monthly_income" name="monthly_income" required
+                                   value="{{ form_data.get('monthly_income', '') }}">
+                            {% if errors.monthly_income %}
+                                <div class="invalid-feedback">{{ errors.monthly_income }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="employment_type" class="form-label">Employment Type</label>
+                            <select class="form-select {% if errors.employment_type %}is-invalid{% endif %}"
+                                    id="employment_type" name="employment_type" required>
+                                <option value="">Select type...</option>
+                                {% for emp in employment_types %}
+                                    <option value="{{ emp }}" {% if form_data.get('employment_type') == emp %}selected{% endif %}>
+                                        {{ emp }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                            {% if errors.employment_type %}
+                                <div class="invalid-feedback">{{ errors.employment_type }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="years_employed" class="form-label">Years Employed</label>
+                            <input type="number" step="0.5" min="0" max="60"
+                                   class="form-control {% if errors.years_employed %}is-invalid{% endif %}"
+                                   id="years_employed" name="years_employed" required
+                                   value="{{ form_data.get('years_employed', '') }}">
+                            {% if errors.years_employed %}
+                                <div class="invalid-feedback">{{ errors.years_employed }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="age" class="form-label">Applicant Age</label>
+                            <input type="number" min="18" max="75"
+                                   class="form-control {% if errors.age %}is-invalid{% endif %}"
+                                   id="age" name="age" required
+                                   value="{{ form_data.get('age', '') }}">
+                            {% if errors.age %}
+                                <div class="invalid-feedback">{{ errors.age }}</div>
+                            {% endif %}
+                        </div>
+
+                        <hr class="my-4">
+                        <h5 class="mb-1">Supporting Documents</h5>
+
+                        <div class="col-md-6">
+                            <label for="salary_slip" class="form-label">
+                                Salary Slip <span class="text-danger">*</span>
+                            </label>
+                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
+                                   class="form-control {% if errors.salary_slip %}is-invalid{% endif %}"
+                                   id="salary_slip" name="salary_slip" required>
+                            {% if errors.salary_slip %}
+                                <div class="invalid-feedback">{{ errors.salary_slip }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="id_proof" class="form-label">
+                                ID Proof <span class="text-danger">*</span>
+                            </label>
+                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
+                                   class="form-control {% if errors.id_proof %}is-invalid{% endif %}"
+                                   id="id_proof" name="id_proof" required>
+                            {% if errors.id_proof %}
+                                <div class="invalid-feedback">{{ errors.id_proof }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-12">
+                            <label for="bank_statement" class="form-label">
+                                Bank Statement <span class="text-muted">(Optional)</span>
+                            </label>
+                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
+                                   class="form-control {% if errors.bank_statement %}is-invalid{% endif %}"
+                                   id="bank_statement" name="bank_statement">
+                            {% if errors.bank_statement %}
+                                <div class="invalid-feedback">{{ errors.bank_statement }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="mt-4 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary px-4">Submit Application</button>
+                        <a href="/dashboard" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

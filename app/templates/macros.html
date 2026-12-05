@@ -1,0 +1,42 @@
+{% macro status_badge(status) -%}
+    {%- if status == "submitted" -%}
+        <span class="badge bg-secondary">Submitted</span>
+    {%- elif status == "under_review" -%}
+        <span class="badge bg-primary">Under Review</span>
+    {%- elif status == "approved" -%}
+        <span class="badge bg-success">Approved</span>
+    {%- elif status == "rejected" -%}
+        <span class="badge bg-danger">Rejected</span>
+    {%- else -%}
+        <span class="badge bg-dark">{{ status }}</span>
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro emi_schedule_table(schedule) -%}
+    <div class="table-responsive">
+        <table class="table table-sm table-striped table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Month</th>
+                    <th class="text-end">Opening Balance</th>
+                    <th class="text-end">EMI</th>
+                    <th class="text-end">Interest</th>
+                    <th class="text-end">Principal</th>
+                    <th class="text-end">Closing Balance</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in schedule %}
+                <tr>
+                    <td>{{ row.month_no }}</td>
+                    <td class="text-end">&#8377;{{ "{:,.2f}".format(row.opening_balance) }}</td>
+                    <td class="text-end fw-semibold">&#8377;{{ "{:,.2f}".format(row.emi) }}</td>
+                    <td class="text-end text-muted">&#8377;{{ "{:,.2f}".format(row.interest_part) }}</td>
+                    <td class="text-end">&#8377;{{ "{:,.2f}".format(row.principal_part) }}</td>
+                    <td class="text-end">&#8377;{{ "{:,.2f}".format(row.closing_balance) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{%- endmacro %}

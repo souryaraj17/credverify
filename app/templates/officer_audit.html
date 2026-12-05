@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Audit Log - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Audit Log</h1>
+        <p class="text-muted small mb-0">Latest 100 security and loan workflow events (read-only).</p>
+    </div>
+    <a href="/officer/applications" class="btn btn-outline-secondary btn-sm">Back to Queue</a>
+</div>
+
+<div class="card card-shadow">
+    <div class="card-body p-0">
+        {% if entries %}
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Timestamp (UTC)</th>
+                            <th>Action</th>
+                            <th>User</th>
+                            <th>Application</th>
+                            <th>Old Value</th>
+                            <th>New Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for entry in entries %}
+                        <tr>
+                            <td>{{ entry.id }}</td>
+                            <td class="small text-muted text-nowrap">{{ entry.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+                            <td><code>{{ entry.action }}</code></td>
+                            <td class="small">
+                                {% if entry.user %}
+                                    {{ entry.user.email }}
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if entry.application_id %}
+                                    <a href="/officer/applications/{{ entry.application_id }}">#{{ entry.application_id }}</a>
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+                            <td class="small text-muted">{{ entry.old_value or "—" }}</td>
+                            <td class="small">{{ entry.new_value or "—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">No audit events recorded yet.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Register - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+        <div class="card card-shadow">
+            <div class="card-body p-4">
+                <h2 class="h4 mb-3">Create Customer Account</h2>
+                <p class="text-muted small mb-4">
+                    Register to apply for loans, upload verification documents, and track your application status.
+                </p>
+
+                <form method="post" action="/register" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                    <div class="mb-3">
+                        <label for="full_name" class="form-label">Full Name</label>
+                        <input type="text" class="form-control {% if errors.full_name %}is-invalid{% endif %}"
+                               id="full_name" name="full_name" required minlength="2" maxlength="120"
+                               value="{{ form_data.get('full_name', '') }}">
+                        {% if errors.full_name %}
+                            <div class="invalid-feedback">{{ errors.full_name }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="email" class="form-label">Email Address</label>
+                        <input type="email" class="form-control {% if errors.email %}is-invalid{% endif %}"
+                               id="email" name="email" required
+                               value="{{ form_data.get('email', '') }}">
+                        {% if errors.email %}
+                            <div class="invalid-feedback">{{ errors.email }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="password" class="form-label">Password (minimum 8 characters)</label>
+                        <input type="password" class="form-control {% if errors.password %}is-invalid{% endif %}"
+                               id="password" name="password" required minlength="8">
+                        {% if errors.password %}
+                            <div class="invalid-feedback">{{ errors.password }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="confirm_password" class="form-label">Confirm Password</label>
+                        <input type="password" class="form-control {% if errors.confirm_password %}is-invalid{% endif %}"
+                               id="confirm_password" name="confirm_password" required minlength="8">
+                        {% if errors.confirm_password %}
+                            <div class="invalid-feedback">{{ errors.confirm_password }}</div>
+                        {% endif %}
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Register</button>
+                </form>
+
+                <div class="text-center mt-3 small">
+                    Already have an account? <a href="/login">Login here</a>.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

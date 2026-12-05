@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} - Loan Processing &amp; Risk Verification{% endblock %}
+
+{% block content %}
+<div class="row align-items-center py-5">
+    <div class="col-lg-8 mx-auto text-center">
+        <span class="badge bg-primary-subtle text-primary mb-3 px-3 py-2">
+            AI-Assisted Loan Processing &amp; Risk Verification
+        </span>
+        <h1 class="display-5 fw-bold mb-3">{{ app_name }}</h1>
+        <p class="lead text-muted mb-4">
+            A unified platform for submitting loan applications, uploading supporting documents,
+            tracking status updates with automated EMI repayment schedules, and enabling officers
+            to review and decide requests with full audit transparency.
+        </p>
+        <div class="d-flex flex-wrap justify-content-center gap-3">
+            {% if current_user %}
+                {% if current_user.role == "officer" %}
+                    <a href="/officer/applications" class="btn btn-primary btn-lg">Open Officer Queue</a>
+                {% else %}
+                    <a href="/dashboard" class="btn btn-primary btn-lg">Go to My Dashboard</a>
+                    <a href="/apply" class="btn btn-outline-primary btn-lg">Apply for a Loan</a>
+                {% endif %}
+            {% else %}
+                <a href="/login" class="btn btn-primary btn-lg px-4">Login</a>
+                <a href="/register" class="btn btn-outline-primary btn-lg px-4">Register</a>
+            {% endif %}
+            <a href="/emi-calculator" class="btn btn-outline-secondary btn-lg px-4">EMI Calculator</a>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mt-2">
+    <div class="col-md-4">
+        <div class="card card-shadow h-100">
+            <div class="card-body">
+                <h5 class="card-title">Online Loan Applications</h5>
+                <p class="card-text text-muted">
+                    Submit structured loan requests with salary slips, ID proofs, and bank statements
+                    validated safely at upload time.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-shadow h-100">
+            <div class="card-body">
+                <h5 class="card-title">Transparent EMI Schedules</h5>
+                <p class="card-text text-muted">
+                    Automatic month-by-month principal and interest breakdown with exact final-installment
+                    balance settlement.
+                </p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-shadow h-100">
+            <div class="card-body">
+                <h5 class="card-title">Officer Review &amp; Audit Trail</h5>
+                <p class="card-text text-muted">
+                    Enforced status workflow, mandatory decision reasoning, and an immutable audit log
+                    ready for ML risk, tamper, and SLA queue plugins.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
