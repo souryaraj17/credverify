@@ -9,6 +9,7 @@ from app.database import Base
 
 USER_ROLES = ("customer", "officer")
 APPLICATION_STATUSES = ("submitted", "under_review", "approved", "rejected")
+SLA_STATUSES = ("on_track", "at_risk", "escalated", "breached", "completed")
 DOC_TYPES = ("salary_slip", "id_proof", "bank_statement", "other")
 
 VALID_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -80,12 +81,21 @@ class Application(Base):
     age: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="submitted", index=True)
 
-    # Extension and calculated fields (risk/tamper/priority stay None in base build)
+    # Extension and calculated fields (risk/tamper stay None until Feature 1 & 2 plug in)
     interest_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     emi: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     risk_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    risk_band: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    rate_breakdown_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     tamper_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    priority_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    # Feature 3: SLA Priority Queue fields
+    priority_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True, index=True)
+    sla_hours: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    sla_deadline: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    sla_status: Mapped[str] = mapped_column(String(20), nullable=False, default="on_track", index=True)
+    escalated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_ranked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     officer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     decision_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

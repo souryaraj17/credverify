@@ -69,10 +69,15 @@ The base architecture reserves database columns and hook functions so upcoming A
    - Currently returns `{"risk_score": None, "reasons": []}` right after `check_documents` in `POST /apply`.
    - Plug in the trained Logistic Regression / XGBoost model + SHAP explanations here, persisting `applications.risk_score`.
 
-3. **Dynamic Interest Rate Engine (`app/services/extensions.py` -> `get_interest_rate`)**:
-   - Currently returns `DEFAULT_ANNUAL_RATE` (`11.0`) from config.
-   - Plug in risk-band pricing (`base_rate + risk_premium + tenure_adjustment`) here; `POST /apply` feeds the returned rate directly into `build_emi_schedule`.
+3. **Dynamic Interest Rate Engine (`app/services/extensions.py` -> `get_interest_rate` & `get_interest_rate_breakdown`)**:
+   - Currently returns `DEFAULT_ANNUAL_RATE` (`11.0`) when `risk_score is None`.
+   - Plug in risk-band pricing (`base_rate + risk_premium + tenure_adjustment`) in `get_interest_rate_breakdown`; `POST /apply` feeds the returned rate directly into `build_emi_schedule`, stores `risk_band` / `rate_breakdown_json` when `is_dynamic=True`, and Feature 3's `compute_priority` automatically uses the resulting `risk_score`.
 
-4. **SLA Priority Queue (`app/services/extensions.py` -> `compute_priority` & `app/routers/officer.py`)**:
-   - `compute_priority(application)` currently returns `None` (`applications.priority_score`).
-   - In `officer_queue` (`GET /officer/applications` in `app/routers/officer.py`), replace or follow the FIFO `created_at` sort at the marked `EXTENSION POINT` comment with priority-score ranking.
+4. **SLA Priority Queue (`app/services/sla_queue.py`, `app/services/scheduler.py`, `app/routers/officer.py`)**:
+   - **Active (Feature 3)**: Ranks pending applications (`submitted`, `under_review`) via `heapq` (`SLAPriorityQueue`) combining time remaining (`60%`), risk score (`25%`, using ML `risk_score` when Feature 2 is present or a deterministic income-ratio proxy until then), and loan amount (`15%`).
+   - Calibrated with a 10-day (`240h`) baseline SLA from the BPI Challenge 2012 analysis (`SLA queue/`), with `at_risk` (`<=72h`), `escalated` (`<=24h`), and `breached` (`<=0h`) thresholds.
+   - `APScheduler` (`BackgroundScheduler`) re-ranks pending applications periodically and logs one-time `sla_escalated` / `sla_breached` audit events.
+   - Compare SLA Priority vs FIFO directly in `/officer/applications`, trigger manual re-ranking via `POST /officer/applications/rerank`, or run the benchmark script:
+     ```bash
+     python scripts/evaluate_sla_queue.py
+     ```

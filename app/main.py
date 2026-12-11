@@ -7,18 +7,24 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
-from app.database import Base, engine
+from app.database import Base, engine, ensure_schema_extensions
 from app.routers import auth, customer, officer
+from app.services.scheduler import start_sla_scheduler, stop_sla_scheduler
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize database tables and upload directory on startup."""
+    """Initialize database tables, upload directory, and SLA scheduler on startup."""
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
-    yield
+    ensure_schema_extensions(engine)
+    start_sla_scheduler()
+    try:
+        yield
+    finally:
+        stop_sla_scheduler()
 
 
 def create_app() -> FastAPI:

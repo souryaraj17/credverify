@@ -1,5 +1,6 @@
 """Idempotent seed script for CredVerify demo users and sample loan applications."""
 
+from datetime import timedelta
 from pathlib import Path
 import sys
 
@@ -11,8 +12,8 @@ if str(ROOT_DIR) not in sys.path:
 from sqlalchemy import func, select  # noqa: E402
 
 from app.config import settings  # noqa: E402
-from app.database import Base, SessionLocal, engine  # noqa: E402
-from app.models import Application, EMISchedule, User  # noqa: E402
+from app.database import Base, SessionLocal, engine, ensure_schema_extensions  # noqa: E402
+from app.models import Application, EMISchedule, User, utc_now  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services.audit import write_audit  # noqa: E402
 from app.services.emi import build_emi_schedule  # noqa: E402
@@ -21,6 +22,10 @@ from app.services.extensions import (  # noqa: E402
     compute_priority,
     get_interest_rate,
     score_risk,
+)
+from app.services.sla_queue import (  # noqa: E402
+    ensure_application_sla_fields,
+    rerank_pending_applications,
 )
 
 
@@ -46,6 +51,8 @@ def seed() -> None:
     """Create demo officer, customers, and sample applications safely without duplicates."""
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
+    ensure_schema_extensions(engine)
+    now = utc_now()
 
     with SessionLocal() as db:
         officer, _ = _get_or_create_user(
@@ -76,6 +83,7 @@ def seed() -> None:
                     "status": "approved",
                     "officer_id": officer.id,
                     "decision_reason": "Stable salaried income and clean repayment capacity.",
+                    "age_hours": 144.0,
                 },
                 {
                     "customer": cust1,
@@ -89,6 +97,7 @@ def seed() -> None:
                     "status": "submitted",
                     "officer_id": None,
                     "decision_reason": None,
+                    "age_hours": 228.0,  # 12h left -> escalated (<=24h)
                 },
                 {
                     "customer": cust2,
@@ -102,6 +111,7 @@ def seed() -> None:
                     "status": "under_review",
                     "officer_id": officer.id,
                     "decision_reason": None,
+                    "age_hours": 192.0,  # 48h left -> at_risk (<=72h)
                 },
                 {
                     "customer": cust2,
@@ -115,6 +125,7 @@ def seed() -> None:
                     "status": "rejected",
                     "officer_id": officer.id,
                     "decision_reason": "Monthly income insufficient relative to requested EMI.",
+                    "age_hours": 120.0,
                 },
                 {
                     "customer": cust3,
@@ -128,6 +139,7 @@ def seed() -> None:
                     "status": "under_review",
                     "officer_id": officer.id,
                     "decision_reason": None,
+                    "age_hours": 256.0,  # 16h overdue -> breached
                 },
                 {
                     "customer": cust3,
@@ -141,11 +153,13 @@ def seed() -> None:
                     "status": "submitted",
                     "officer_id": None,
                     "decision_reason": None,
+                    "age_hours": 18.0,  # 222h left -> on_track
                 },
             ]
 
             for spec in sample_specs:
                 customer = spec["customer"]
+                created_at = now - timedelta(hours=spec["age_hours"])
                 app_row = Application(
                     customer_id=customer.id,
                     loan_purpose=spec["loan_purpose"],
@@ -158,6 +172,8 @@ def seed() -> None:
                     status=spec["status"],
                     officer_id=spec["officer_id"],
                     decision_reason=spec["decision_reason"],
+                    created_at=created_at,
+                    updated_at=created_at,
                 )
                 db.add(app_row)
                 db.flush()
@@ -183,7 +199,9 @@ def seed() -> None:
                     app_row.amount_requested, rate, app_row.tenure_months
                 )
                 app_row.emi = summary.emi
-                app_row.priority_score = compute_priority(app_row)
+                ensure_application_sla_fields(app_row, now=now)
+                app_row.priority_score = compute_priority(app_row, now=now)
+                app_row.last_ranked_at = now
 
                 for row in summary.schedule:
                     db.add(
@@ -225,6 +243,7 @@ def seed() -> None:
                     )
 
         db.commit()
+        rerank_pending_applications(db, now=now)
         print("Seed completed successfully.")
 
 

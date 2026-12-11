@@ -20,6 +20,11 @@ class Settings:
     upload_dir: Path
     max_upload_mb: int
     session_cookie_https_only: bool
+    sla_default_hours: float
+    sla_warning_hours: float
+    sla_escalation_hours: float
+    sla_rerank_interval_seconds: int
+    sla_scheduler_enabled: bool
 
     @property
     def max_upload_bytes(self) -> int:
@@ -42,6 +47,11 @@ def get_settings() -> Settings:
         upload_dir=upload_path,
         max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "5")),
         session_cookie_https_only=os.getenv("SESSION_COOKIE_HTTPS_ONLY", "false").lower() == "true",
+        sla_default_hours=float(os.getenv("SLA_DEFAULT_HOURS", "240.0")),
+        sla_warning_hours=float(os.getenv("SLA_WARNING_HOURS", "72.0")),
+        sla_escalation_hours=float(os.getenv("SLA_ESCALATION_HOURS", "24.0")),
+        sla_rerank_interval_seconds=int(os.getenv("SLA_RERANK_INTERVAL_SECONDS", "60")),
+        sla_scheduler_enabled=os.getenv("SLA_SCHEDULER_ENABLED", "true").lower() == "true",
     )
 
 

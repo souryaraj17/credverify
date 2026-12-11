@@ -1,63 +1,192 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge %}
 {% block title %}Officer Queue - {{ app_name }}{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center mb-3 gap-2">
     <div>
-        <h1 class="h3 mb-1">Officer Application Queue</h1>
+        <h1 class="h3 mb-1">Officer SLA Priority Queue</h1>
         <p class="text-muted small mb-0">
-            Currently sorted FIFO (oldest first). Future SLA priority ranking plugs in here.
+            Ranked via <code>heapq</code> using time remaining (60%), risk score (25%), and loan amount (15%).
+            {% if scheduler_status.running %}
+                <span class="badge bg-success-subtle text-success border border-success-subtle ms-1">
+                    Auto Re-rank: Every {{ scheduler_status.interval_seconds }}s
+                </span>
+            {% else %}
+                <span class="badge bg-secondary-subtle text-secondary border ms-1">
+                    Scheduler Paused
+                </span>
+            {% endif %}
+            {% if scheduler_status.last_run_at %}
+                <span class="ms-1">Last job: {{ scheduler_status.last_run_at.strftime("%H:%M:%S UTC") }}</span>
+            {% endif %}
         </p>
     </div>
-    <a href="/officer/audit" class="btn btn-outline-dark btn-sm">View Audit Log</a>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="form-check form-switch mb-0 me-1">
+            <input class="form-check-input" type="checkbox" id="liveRefreshToggle">
+            <label class="form-check-label small text-muted" for="liveRefreshToggle">Live refresh (30s)</label>
+        </div>
+        <form method="post" action="/officer/applications/rerank" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-primary btn-sm">Re-rank Queue Now</button>
+        </form>
+        <a href="/officer/audit" class="btn btn-outline-dark btn-sm">View Audit Log</a>
+    </div>
 </div>
 
-<div class="mb-3 d-flex flex-wrap gap-2">
-    <a href="/officer/applications"
-       class="btn btn-sm {% if not active_status %}btn-dark{% else %}btn-outline-secondary{% endif %}">
-        All
-    </a>
-    {% for s in statuses %}
-        <a href="/officer/applications?status={{ s }}"
-           class="btn btn-sm {% if active_status == s %}btn-dark{% else %}btn-outline-secondary{% endif %}">
-            {{ s.replace('_', ' ')|title }}
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md">
+        <a href="/officer/applications?sort={{ sort_mode }}" class="text-decoration-none">
+            <div class="card card-shadow h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-muted">Active Pending</div>
+                    <div class="h4 mb-0 text-dark">{{ summary_counts.total_pending }}</div>
+                </div>
+            </div>
         </a>
-    {% endfor %}
+    </div>
+    <div class="col-6 col-md">
+        <a href="/officer/applications?sla=breached&sort={{ sort_mode }}" class="text-decoration-none">
+            <div class="card card-shadow h-100 border-danger-subtle">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-danger fw-semibold">Breached</div>
+                    <div class="h4 mb-0 text-danger">{{ summary_counts.breached }}</div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-md">
+        <a href="/officer/applications?sla=escalated&sort={{ sort_mode }}" class="text-decoration-none">
+            <div class="card card-shadow h-100 border-warning-subtle">
+                <div class="card-body py-2 px-3">
+                    <div class="small fw-semibold" style="color: #fd7e14;">Escalated (&le;24h)</div>
+                    <div class="h4 mb-0" style="color: #fd7e14;">{{ summary_counts.escalated }}</div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-6 col-md">
+        <a href="/officer/applications?sla=at_risk&sort={{ sort_mode }}" class="text-decoration-none">
+            <div class="card card-shadow h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-warning-emphasis fw-semibold">At Risk (&le;72h)</div>
+                    <div class="h4 mb-0 text-warning-emphasis">{{ summary_counts.at_risk }}</div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-12 col-md">
+        <a href="/officer/applications?sla=on_track&sort={{ sort_mode }}" class="text-decoration-none">
+            <div class="card card-shadow h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-success fw-semibold">On Track</div>
+                    <div class="h4 mb-0 text-success">{{ summary_counts.on_track }}</div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+    <div class="d-flex flex-wrap gap-2">
+        <a href="/officer/applications?sort={{ sort_mode }}{% if active_sla %}&sla={{ active_sla }}{% endif %}"
+           class="btn btn-sm {% if not active_status %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+            All Statuses
+        </a>
+        {% for s in statuses %}
+            <a href="/officer/applications?status={{ s }}&sort={{ sort_mode }}{% if active_sla %}&sla={{ active_sla }}{% endif %}"
+               class="btn btn-sm {% if active_status == s %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                {{ s.replace('_', ' ')|title }}
+            </a>
+        {% endfor %}
+        {% if active_sla %}
+            <a href="/officer/applications?sort={{ sort_mode }}{% if active_status %}&status={{ active_status }}{% endif %}"
+               class="btn btn-sm btn-outline-danger">
+                Clear SLA Filter ({{ active_sla.replace('_', ' ')|title }}) &times;
+            </a>
+        {% endif %}
+    </div>
+
+    <div class="btn-group btn-group-sm" role="group" aria-label="Queue ordering">
+        <a href="/officer/applications?sort=priority{% if active_status %}&status={{ active_status }}{% endif %}{% if active_sla %}&sla={{ active_sla }}{% endif %}"
+           class="btn {% if sort_mode == 'priority' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+            SLA Priority (Heap)
+        </a>
+        <a href="/officer/applications?sort=fifo{% if active_status %}&status={{ active_status }}{% endif %}{% if active_sla %}&sla={{ active_sla }}{% endif %}"
+           class="btn {% if sort_mode == 'fifo' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+            FIFO (Oldest First)
+        </a>
+    </div>
 </div>
 
 <div class="card card-shadow">
     <div class="card-body p-0">
-        {% if applications %}
+        {% if queue_rows %}
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
+                            <th>Rank</th>
                             <th>ID</th>
                             <th>Customer</th>
-                            <th>Purpose</th>
+                            <th>Loan</th>
                             <th class="text-end">Amount</th>
-                            <th>Tenure</th>
-                            <th class="text-end">Income/mo</th>
+                            <th>Risk</th>
+                            <th class="text-center">Priority</th>
+                            <th>SLA Health &amp; Deadline</th>
                             <th>Status</th>
-                            <th>Submitted</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for app in applications %}
-                        <tr>
+                        {% for row in queue_rows %}
+                        {% set app = row.application %}
+                        {% set bd = row.breakdown %}
+                        <tr class="{% if row.is_active and bd.sla_status == 'breached' %}sla-row-breached{% elif row.is_active and bd.sla_status == 'escalated' %}sla-row-escalated{% endif %}">
+                            <td class="fw-bold text-muted">
+                                {% if row.rank is not none %}
+                                    #{{ row.rank }}
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
                             <td class="fw-semibold">#{{ app.id }}</td>
                             <td>
                                 <div>{{ app.customer.full_name }}</div>
                                 <div class="small text-muted">{{ app.customer.email }}</div>
                             </td>
-                            <td>{{ app.loan_purpose }}</td>
-                            <td class="text-end">&#8377;{{ "{:,.2f}".format(app.amount_requested) }}</td>
-                            <td>{{ app.tenure_months }} mos</td>
-                            <td class="text-end">&#8377;{{ "{:,.2f}".format(app.monthly_income) }}</td>
+                            <td>
+                                <div>{{ app.loan_purpose }}</div>
+                                <div class="small text-muted">{{ app.tenure_months }} mos &middot; {{ app.interest_rate or default_annual_rate }}%</div>
+                            </td>
+                            <td class="text-end fw-semibold">&#8377;{{ "{:,.0f}".format(app.amount_requested) }}</td>
+                            <td class="small">
+                                {% if app.risk_score is not none %}
+                                    <span class="fw-semibold">{{ "%.2f"|format(app.risk_score) }}</span>
+                                    <div class="text-muted">ML score</div>
+                                {% else %}
+                                    <span>{{ "%.2f"|format(bd.risk_component) }}</span>
+                                    <div class="text-muted">Proxy</div>
+                                {% endif %}
+                            </td>
+                            <td class="text-center">
+                                {% if row.is_active %}
+                                    {{ priority_badge(bd.priority_score) }}
+                                    <div class="small text-muted mt-1" style="font-size: 0.72rem;">
+                                        U:{{ "%.0f"|format(bd.urgency_component * 100) }}%
+                                    </div>
+                                {% else %}
+                                    <span class="text-muted small">Closed</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div>{{ sla_badge(bd.sla_status) }} <span class="small fw-semibold ms-1">{{ row.time_remaining }}</span></div>
+                                {% if app.sla_deadline %}
+                                    <div class="small text-muted">Due {{ app.sla_deadline.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+                                {% endif %}
+                            </td>
                             <td>{{ status_badge(app.status) }}</td>
-                            <td class="small text-muted">{{ app.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
                             <td class="text-end">
                                 <a href="/officer/applications/{{ app.id }}" class="btn btn-sm btn-primary">
                                     Review
@@ -75,4 +204,35 @@
         {% endif %}
     </div>
 </div>
+
+<script>
+(function () {
+    const toggle = document.getElementById("liveRefreshToggle");
+    if (!toggle) return;
+    const STORAGE_KEY = "credverify_live_refresh";
+    let timerId = null;
+
+    function syncTimer() {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+        }
+        if (toggle.checked) {
+            timerId = setInterval(function () {
+                window.location.reload();
+            }, 30000);
+        }
+    }
+
+    if (localStorage.getItem(STORAGE_KEY) === "true") {
+        toggle.checked = true;
+    }
+    syncTimer();
+
+    toggle.addEventListener("change", function () {
+        localStorage.setItem(STORAGE_KEY, String(toggle.checked));
+        syncTimer();
+    });
+})();
+</script>
 {% endblock %}

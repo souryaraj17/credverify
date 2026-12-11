@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, emi_schedule_table %}
 {% block title %}Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -61,7 +61,14 @@
                     <dd class="col-sm-7">{{ application.tenure_months }} months</dd>
 
                     <dt class="col-sm-5 text-muted">Interest Rate</dt>
-                    <dd class="col-sm-7">{{ application.interest_rate or default_annual_rate }}% p.a.</dd>
+                    <dd class="col-sm-7">
+                        {{ application.interest_rate or default_annual_rate }}% p.a.
+                        {% if rate_breakdown and rate_breakdown.is_dynamic %}
+                            <div class="small text-muted">
+                                Base {{ rate_breakdown.base_rate }}% + Risk ({{ rate_breakdown.risk_band }}) {{ rate_breakdown.risk_premium }}% + Tenure {{ rate_breakdown.tenure_adjustment }}%
+                            </div>
+                        {% endif %}
+                    </dd>
 
                     <dt class="col-sm-5 text-muted">Estimated Monthly EMI</dt>
                     <dd class="col-sm-7 fw-semibold text-primary">
@@ -80,6 +87,15 @@
 
                     <dt class="col-sm-5 text-muted">Applicant Age</dt>
                     <dd class="col-sm-7">{{ application.age }}</dd>
+
+                    {% if application.sla_deadline %}
+                    <dt class="col-sm-5 text-muted">Target Review By</dt>
+                    <dd class="col-sm-7">
+                        {{ application.sla_deadline.strftime("%Y-%m-%d %H:%M UTC") }}
+                        <span class="ms-1">{{ sla_badge(application.sla_status) }}</span>
+                        <div class="small text-muted">{{ sla_time_remaining }}</div>
+                    </dd>
+                    {% endif %}
                 </dl>
             </div>
         </div>

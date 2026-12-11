@@ -53,7 +53,9 @@ def test_valid_application_submit_creates_schedule_docs_and_audits(client, seed_
         assert app_row.emi is not None and app_row.emi > 0
         assert app_row.risk_score is None
         assert app_row.tamper_score is None
-        assert app_row.priority_score is None
+        assert app_row.priority_score is not None and app_row.priority_score >= 0
+        assert app_row.sla_deadline is not None
+        assert app_row.sla_status == "on_track"
 
         docs = db.scalars(select(Document).where(Document.application_id == app_id)).all()
         assert len(docs) == 2

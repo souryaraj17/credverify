@@ -25,6 +25,8 @@ def db_session_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     # Point settings.upload_dir to tmp_path so tests never pollute project uploads/
     monkeypatch.setattr(settings, "upload_dir", upload_dir)
+    # Keep background APScheduler disabled in unit tests unless explicitly tested
+    monkeypatch.setattr(settings, "sla_scheduler_enabled", False)
 
     engine = create_engine(
         f"sqlite:///{db_path}",
