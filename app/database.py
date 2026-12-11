@@ -1,7 +1,7 @@
 """SQLAlchemy 2.x database engine, session factory, and declarative base."""
 
 from collections.abc import Generator
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -40,3 +40,33 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+_APPLICATION_EXTRA_COLUMNS: dict[str, str] = {
+    "risk_band": "VARCHAR(20)",
+    "rate_breakdown_json": "TEXT",
+    "sla_hours": "FLOAT",
+    "sla_deadline": "DATETIME",
+    "sla_status": "VARCHAR(20) NOT NULL DEFAULT 'on_track'",
+    "escalated_at": "DATETIME",
+    "last_ranked_at": "DATETIME",
+}
+
+
+def ensure_schema_extensions(target_engine=None) -> None:
+    """Safely add SLA and Feature-2 extension columns to pre-existing databases."""
+    eng = target_engine or engine
+    inspector = inspect(eng)
+    if "applications" not in inspector.get_table_names():
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("applications")}
+    missing = [
+        (name, ddl) for name, ddl in _APPLICATION_EXTRA_COLUMNS.items() if name not in existing_cols
+    ]
+    if not missing:
+        return
+
+    with eng.begin() as conn:
+        for col_name, col_ddl in missing:
+            conn.execute(text(f"ALTER TABLE applications ADD COLUMN {col_name} {col_ddl}"))

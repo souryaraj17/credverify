@@ -1,5 +1,6 @@
 """Customer loan portal, document download, and public EMI calculator routes."""
 
+import json
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.database import get_db
-from app.models import Application, Document, EMISchedule, User
+from app.models import Application, Document, EMISchedule, User, utc_now
 from app.schemas import (
     EMPLOYMENT_TYPES,
     LOAN_PURPOSES,
@@ -30,8 +31,10 @@ from app.services.extensions import (
     check_documents,
     compute_priority,
     get_interest_rate,
+    get_interest_rate_breakdown,
     score_risk,
 )
+from app.services.sla_queue import ensure_application_sla_fields, format_time_remaining
 from app.services.storage import (
     FileValidationError,
     resolve_stored_path,
@@ -259,7 +262,10 @@ async def apply_submit(
         saved_docs.append(doc)
     db.flush()
 
-    # Extension pipeline order: check_documents -> score_risk -> get_interest_rate -> EMI
+    # Extension pipeline order: check_documents -> score_risk -> get_interest_rate -> EMI -> SLA priority
+    now = utc_now()
+    application.created_at = now
+
     tamper_result = check_documents(application.id)
     application.tamper_score = tamper_result.get("tamper_score")
 
@@ -275,15 +281,25 @@ async def apply_submit(
         }
     )
     application.risk_score = risk_result.get("risk_score")
+    application.risk_band = risk_result.get("risk_band")
 
+    rate_breakdown = get_interest_rate_breakdown(
+        application.risk_score, application.tenure_months
+    )
     interest_rate = get_interest_rate(application.risk_score, application.tenure_months)
     application.interest_rate = interest_rate
+    if rate_breakdown.get("is_dynamic"):
+        application.risk_band = application.risk_band or rate_breakdown.get("risk_band")
+        application.rate_breakdown_json = json.dumps(rate_breakdown)
 
     emi_summary = build_emi_schedule(
         application.amount_requested, interest_rate, application.tenure_months
     )
     application.emi = emi_summary.emi
-    application.priority_score = compute_priority(application)
+
+    ensure_application_sla_fields(application, now=now)
+    application.priority_score = compute_priority(application, now=now)
+    application.last_ranked_at = now
 
     for row in emi_summary.schedule:
         db.add(
@@ -354,10 +370,26 @@ def application_detail(
             detail="You do not have permission to view this application.",
         )
 
+    sla_time_remaining = format_time_remaining(
+        application.sla_deadline,
+        application.status,
+        completed_at=application.updated_at,
+    )
+    rate_breakdown = None
+    if application.rate_breakdown_json:
+        try:
+            rate_breakdown = json.loads(application.rate_breakdown_json)
+        except ValueError:
+            rate_breakdown = None
+
     return render_template(
         request,
         "application_detail.html",
-        context={"application": application},
+        context={
+            "application": application,
+            "sla_time_remaining": sla_time_remaining,
+            "rate_breakdown": rate_breakdown,
+        },
         current_user=current_user,
     )
 

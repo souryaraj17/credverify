@@ -1,8 +1,11 @@
-"""Officer queue, application review, approve/reject decision, and audit log routes."""
+"""Officer queue, SLA priority ranking, application review, decision, and audit log routes."""
 
-from typing import Optional
+from datetime import datetime
+import json
+from typing import Any, Optional
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -10,16 +13,28 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import (
     APPLICATION_STATUSES,
+    SLA_STATUSES,
     Application,
     AuditLog,
     InvalidStatusTransitionError,
     User,
+    utc_now,
     validate_status_transition,
 )
 from app.schemas import DecisionSchema, format_validation_errors
 from app.security import require_csrf, require_officer
 from app.services.audit import write_audit
-from app.services.extensions import compute_priority
+from app.services.extensions import get_interest_rate_breakdown
+from app.services.scheduler import get_scheduler_status
+from app.services.sla_queue import (
+    ACTIVE_QUEUE_STATUSES,
+    PriorityBreakdown,
+    SLAPriorityQueue,
+    compute_priority_breakdown,
+    ensure_application_sla_fields,
+    format_time_remaining,
+    rerank_pending_applications,
+)
 from app.templating import flash, render_template
 
 router = APIRouter(prefix="/officer", tags=["officer"])
@@ -42,39 +57,225 @@ def _load_application_for_officer(db: Session, application_id: int) -> Applicati
     return application
 
 
+def _build_queue_view(
+    db: Session,
+    *,
+    active_status: str = "",
+    active_sla: str = "",
+    sort_mode: str = "priority",
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Assemble ranked queue rows and live SLA health metrics for the officer dashboard."""
+    current = now or utc_now()
+    all_apps = list(
+        db.scalars(
+            select(Application)
+            .options(selectinload(Application.customer))
+            .order_by(Application.created_at.asc(), Application.id.asc())
+        ).all()
+    )
+
+    summary_counts = {
+        "total_pending": 0,
+        "breached": 0,
+        "escalated": 0,
+        "at_risk": 0,
+        "on_track": 0,
+        "completed": 0,
+    }
+    breakdowns_by_id: dict[int, PriorityBreakdown] = {}
+    for app in all_apps:
+        ensure_application_sla_fields(app, now=current)
+        bd = compute_priority_breakdown(app, now=current)
+        breakdowns_by_id[app.id] = bd
+        if app.status in ACTIVE_QUEUE_STATUSES:
+            summary_counts["total_pending"] += 1
+        summary_counts[bd.sla_status] = summary_counts.get(bd.sla_status, 0) + 1
+
+    filtered = [
+        app
+        for app in all_apps
+        if (not active_status or app.status == active_status)
+        and (not active_sla or breakdowns_by_id[app.id].sla_status == active_sla)
+    ]
+
+    rows: list[dict[str, Any]] = []
+    if sort_mode == "fifo":
+        for idx, app in enumerate(filtered, start=1):
+            bd = breakdowns_by_id[app.id]
+            rows.append(
+                {
+                    "rank": idx,
+                    "application": app,
+                    "breakdown": bd,
+                    "time_remaining": format_time_remaining(
+                        app.sla_deadline,
+                        app.status,
+                        now=current,
+                        completed_at=app.updated_at,
+                    ),
+                    "is_active": app.status in ACTIVE_QUEUE_STATUSES,
+                }
+            )
+    else:
+        active_apps = [a for a in filtered if a.status in ACTIVE_QUEUE_STATUSES]
+        terminal_apps = [a for a in filtered if a.status not in ACTIVE_QUEUE_STATUSES]
+        ranked_active = SLAPriorityQueue.rank_applications(active_apps, now=current)
+
+        for item in ranked_active:
+            app = item.application
+            rows.append(
+                {
+                    "rank": item.rank,
+                    "application": app,
+                    "breakdown": item.breakdown,
+                    "time_remaining": format_time_remaining(
+                        app.sla_deadline,
+                        app.status,
+                        now=current,
+                    ),
+                    "is_active": True,
+                }
+            )
+
+        terminal_apps.sort(key=lambda a: (a.updated_at or a.created_at, a.id), reverse=True)
+        for app in terminal_apps:
+            bd = breakdowns_by_id[app.id]
+            rows.append(
+                {
+                    "rank": None,
+                    "application": app,
+                    "breakdown": bd,
+                    "time_remaining": format_time_remaining(
+                        app.sla_deadline,
+                        app.status,
+                        now=current,
+                        completed_at=app.updated_at,
+                    ),
+                    "is_active": False,
+                }
+            )
+
+    return {
+        "rows": rows,
+        "summary_counts": summary_counts,
+        "now": current,
+    }
+
+
 @router.get("/applications")
 def officer_queue(
     request: Request,
     status_filter: Optional[str] = Query(default=None, alias="status"),
+    sla_filter: Optional[str] = Query(default=None, alias="sla"),
+    sort: str = Query(default="priority"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_officer),
 ):
-    """Display all loan applications ordered FIFO (with SLA priority extension hook)."""
-    stmt = (
-        select(Application)
-        .options(selectinload(Application.customer))
-        .order_by(Application.created_at.asc(), Application.id.asc())
-    )
+    """Display loan applications ranked by SLA priority queue (or FIFO comparison view)."""
     active_status = status_filter if status_filter in APPLICATION_STATUSES else ""
-    if active_status:
-        stmt = stmt.where(Application.status == active_status)
+    active_sla = sla_filter if sla_filter in SLA_STATUSES else ""
+    sort_mode = "fifo" if sort == "fifo" else "priority"
 
-    applications = list(db.scalars(stmt).all())
-
-    # EXTENSION POINT: SLA-based priority queue ordering will plug in here later.
-    # Example future upgrade:
-    # applications.sort(key=lambda a: (compute_priority(a) or 0.0), reverse=True)
-    _ = compute_priority
+    queue_data = _build_queue_view(
+        db,
+        active_status=active_status,
+        active_sla=active_sla,
+        sort_mode=sort_mode,
+    )
 
     return render_template(
         request,
         "officer_queue.html",
         context={
-            "applications": applications,
+            "queue_rows": queue_data["rows"],
+            "summary_counts": queue_data["summary_counts"],
             "active_status": active_status,
+            "active_sla": active_sla,
+            "sort_mode": sort_mode,
             "statuses": APPLICATION_STATUSES,
+            "sla_statuses": SLA_STATUSES,
+            "scheduler_status": get_scheduler_status(),
+            "ranked_at": queue_data["now"],
         },
         current_user=current_user,
+    )
+
+
+@router.post("/applications/rerank")
+def officer_rerank_queue(
+    request: Request,
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_officer),
+):
+    """Manually trigger SLA priority re-ranking and escalation flagging."""
+    require_csrf(request, csrf_token)
+    summary = rerank_pending_applications(db, actor_user_id=current_user.id)
+    flash(
+        request,
+        (
+            f"SLA queue re-ranked: {summary['ranked_count']} pending application(s) scored "
+            f"({summary['escalated_count']} escalated, {summary['breached_count']} breached)."
+        ),
+        "info",
+    )
+    return RedirectResponse(url="/officer/applications", status_code=303)
+
+
+@router.get("/applications/queue-data")
+def officer_queue_data(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    sla_filter: Optional[str] = Query(default=None, alias="sla"),
+    sort: str = Query(default="priority"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_officer),
+):
+    """Return live JSON snapshot of the ranked SLA priority queue for live-refresh UI."""
+    _ = current_user
+    active_status = status_filter if status_filter in APPLICATION_STATUSES else ""
+    active_sla = sla_filter if sla_filter in SLA_STATUSES else ""
+    sort_mode = "fifo" if sort == "fifo" else "priority"
+    queue_data = _build_queue_view(
+        db,
+        active_status=active_status,
+        active_sla=active_sla,
+        sort_mode=sort_mode,
+    )
+    scheduler = get_scheduler_status()
+    return JSONResponse(
+        {
+            "generated_at": queue_data["now"].isoformat(),
+            "sort_mode": sort_mode,
+            "summary_counts": queue_data["summary_counts"],
+            "scheduler": {
+                "enabled": scheduler["enabled"],
+                "running": scheduler["running"],
+                "interval_seconds": scheduler["interval_seconds"],
+                "last_run_at": (
+                    scheduler["last_run_at"].isoformat() if scheduler["last_run_at"] else None
+                ),
+            },
+            "applications": [
+                {
+                    "id": row["application"].id,
+                    "rank": row["rank"],
+                    "customer_name": row["application"].customer.full_name,
+                    "status": row["application"].status,
+                    "amount_requested": row["application"].amount_requested,
+                    "priority_score": row["breakdown"].priority_score,
+                    "sla_status": row["breakdown"].sla_status,
+                    "hours_remaining": row["breakdown"].hours_remaining,
+                    "time_remaining": row["time_remaining"],
+                    "sla_deadline": (
+                        row["application"].sla_deadline.isoformat()
+                        if row["application"].sla_deadline
+                        else None
+                    ),
+                }
+                for row in queue_data["rows"]
+            ],
+        }
     )
 
 
@@ -85,12 +286,40 @@ def officer_application_detail(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_officer),
 ):
-    """Display full application review page with documents, EMI schedule, and decision form."""
+    """Display full application review page with SLA priority breakdown, documents, and decision form."""
     application = _load_application_for_officer(db, application_id)
+    now = utc_now()
+    ensure_application_sla_fields(application, now=now)
+    sla_breakdown = compute_priority_breakdown(application, now=now)
+    sla_time_remaining = format_time_remaining(
+        application.sla_deadline,
+        application.status,
+        now=now,
+        completed_at=application.updated_at,
+    )
+
+    rate_breakdown = None
+    if application.rate_breakdown_json:
+        try:
+            rate_breakdown = json.loads(application.rate_breakdown_json)
+        except ValueError:
+            rate_breakdown = None
+    if rate_breakdown is None:
+        rate_breakdown = get_interest_rate_breakdown(
+            application.risk_score, application.tenure_months
+        )
+
     return render_template(
         request,
         "officer_detail.html",
-        context={"application": application, "form_data": {}, "errors": {}},
+        context={
+            "application": application,
+            "sla_breakdown": sla_breakdown,
+            "sla_time_remaining": sla_time_remaining,
+            "rate_breakdown": rate_breakdown,
+            "form_data": {},
+            "errors": {},
+        },
         current_user=current_user,
     )
 
@@ -111,11 +340,20 @@ def officer_start_review(
     try:
         validate_status_transition(old_status, "under_review")
     except InvalidStatusTransitionError as exc:
+        now = utc_now()
+        ensure_application_sla_fields(application, now=now)
         return render_template(
             request,
             "officer_detail.html",
             context={
                 "application": application,
+                "sla_breakdown": compute_priority_breakdown(application, now=now),
+                "sla_time_remaining": format_time_remaining(
+                    application.sla_deadline, application.status, now=now
+                ),
+                "rate_breakdown": get_interest_rate_breakdown(
+                    application.risk_score, application.tenure_months
+                ),
                 "form_data": {},
                 "errors": {"__all__": str(exc)},
             },
@@ -153,41 +391,48 @@ def officer_decision(
     require_csrf(request, csrf_token)
     application = _load_application_for_officer(db, application_id)
     form_data = {"decision": decision, "reason": reason}
+    now = utc_now()
+    ensure_application_sla_fields(application, now=now)
 
-    try:
-        validated = DecisionSchema(decision=decision, reason=reason)
-    except ValidationError as exc:
+    def _error_response(errors: dict[str, str]):
         return render_template(
             request,
             "officer_detail.html",
             context={
                 "application": application,
+                "sla_breakdown": compute_priority_breakdown(application, now=now),
+                "sla_time_remaining": format_time_remaining(
+                    application.sla_deadline,
+                    application.status,
+                    now=now,
+                    completed_at=application.updated_at,
+                ),
+                "rate_breakdown": get_interest_rate_breakdown(
+                    application.risk_score, application.tenure_months
+                ),
                 "form_data": form_data,
-                "errors": format_validation_errors(exc),
+                "errors": errors,
             },
             current_user=current_user,
             status_code=400,
         )
+
+    try:
+        validated = DecisionSchema(decision=decision, reason=reason)
+    except ValidationError as exc:
+        return _error_response(format_validation_errors(exc))
 
     old_status = application.status
     try:
         validate_status_transition(old_status, validated.decision)
     except InvalidStatusTransitionError as exc:
-        return render_template(
-            request,
-            "officer_detail.html",
-            context={
-                "application": application,
-                "form_data": form_data,
-                "errors": {"__all__": str(exc)},
-            },
-            current_user=current_user,
-            status_code=400,
-        )
+        return _error_response({"__all__": str(exc)})
 
     application.status = validated.decision
     application.officer_id = current_user.id
     application.decision_reason = validated.reason
+    application.sla_status = "completed"
+    application.last_ranked_at = now
 
     write_audit(
         db,

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge, emi_schedule_table %}
 {% block title %}Review Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -35,7 +35,16 @@
                     <dd class="col-sm-7">{{ application.tenure_months }} months</dd>
 
                     <dt class="col-sm-5 text-muted">Interest Rate</dt>
-                    <dd class="col-sm-7">{{ application.interest_rate or default_annual_rate }}% p.a.</dd>
+                    <dd class="col-sm-7">
+                        {{ application.interest_rate or default_annual_rate }}% p.a.
+                        {% if rate_breakdown and rate_breakdown.is_dynamic %}
+                            <div class="small text-muted">
+                                Base {{ rate_breakdown.base_rate }}% + Risk ({{ rate_breakdown.risk_band }}) {{ rate_breakdown.risk_premium }}% + Tenure {{ rate_breakdown.tenure_adjustment }}%
+                            </div>
+                        {% else %}
+                            <div class="small text-muted">Default base rate (dynamic pricing activates with Feature 2)</div>
+                        {% endif %}
+                    </dd>
 
                     <dt class="col-sm-5 text-muted">Calculated EMI</dt>
                     <dd class="col-sm-7 fw-semibold text-primary">
@@ -65,9 +74,26 @@
                         {{ application.tamper_score if application.tamper_score is not none else "Not yet checked (base build)" }}
                     </dd>
 
-                    <dt class="col-sm-5 text-muted">Priority Score (Future SLA)</dt>
-                    <dd class="col-sm-7 text-muted">
-                        {{ application.priority_score if application.priority_score is not none else "Not yet ranked (base build)" }}
+                    <dt class="col-sm-5 text-muted">SLA Priority Score</dt>
+                    <dd class="col-sm-7">
+                        {{ priority_badge(sla_breakdown.priority_score) }}
+                        <span class="small text-muted ms-1">
+                            (Urgency {{ "%.0f"|format(sla_breakdown.urgency_component * 100) }}% &times; 60% +
+                            Risk {{ "%.0f"|format(sla_breakdown.risk_component * 100) }}% &times; 25% +
+                            Amount {{ "%.0f"|format(sla_breakdown.amount_component * 100) }}% &times; 15%)
+                        </span>
+                    </dd>
+
+                    <dt class="col-sm-5 text-muted">SLA Status</dt>
+                    <dd class="col-sm-7">
+                        {{ sla_badge(sla_breakdown.sla_status) }}
+                        <span class="small fw-semibold ms-1">{{ sla_time_remaining }}</span>
+                        {% if application.sla_deadline %}
+                            <div class="small text-muted">
+                                Deadline: {{ application.sla_deadline.strftime("%Y-%m-%d %H:%M UTC") }}
+                                {% if application.sla_hours %}({{ "%.0f"|format(application.sla_hours / 24) }}-day SLA){% endif %}
+                            </div>
+                        {% endif %}
                     </dd>
                 </dl>
             </div>
