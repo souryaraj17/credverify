@@ -1,4 +1,4 @@
-"""Orchestrator and ML/heuristic scorer for Feature 1 Document Tampering Detection."""
+"""Orchestrator, feature extractor, and ML/heuristic scorer for Document Tampering Detection."""
 
 from __future__ import annotations
 
@@ -24,13 +24,29 @@ FEATURE_COLUMNS: list[str] = [
     "metadata_score",
     "has_editor_tag",
     "date_anomaly",
+    "missing_metadata",
+    "missing_metadata_count",
+    "trailer_id_mismatch",
+    "trailer_id_missing",
+    "incremental_saves",
+    "is_rasterized_pdf",
     "ela_mean",
     "ela_std",
     "ela_max",
     "ela_high_diff_ratio",
     "font_anomaly_score",
+    "flagged_credential_count",
     "ocr_mismatch_score",
 ]
+
+BINARY_FEATURES: set[str] = {
+    "has_editor_tag",
+    "date_anomaly",
+    "missing_metadata",
+    "trailer_id_mismatch",
+    "trailer_id_missing",
+    "is_rasterized_pdf",
+}
 
 DEFAULT_SUSPICIOUS_THRESHOLD = 50.0
 
@@ -64,7 +80,6 @@ def load_tamper_model(model_path: Optional[Path] = None) -> Optional[dict[str, A
                 _CACHED_BUNDLE = loaded
                 _CACHED_MODEL_PATH = target_str
                 return _CACHED_BUNDLE
-            # Support raw sklearn estimator/pipeline saved directly
             bundle = {"pipeline": loaded, "feature_columns": list(FEATURE_COLUMNS)}
             _CACHED_BUNDLE = bundle
             _CACHED_MODEL_PATH = target_str
@@ -80,9 +95,8 @@ def compute_heuristic_tamper_score(features: dict[str, Any]) -> float:
     font_s = float(features.get("font_anomaly_score") or 0.0)
     ocr_s = float(features.get("ocr_mismatch_score") or 0.0)
 
-    # Combine weighted forensic sub-scores while letting strong single signals flag review
-    weighted = 0.30 * meta_s + 0.25 * ela_s + 0.20 * font_s + 0.25 * ocr_s
-    peak = max(meta_s * 0.85, font_s * 0.85, ocr_s * 0.90, ela_s * 0.80)
+    weighted = 0.35 * meta_s + 0.20 * ela_s + 0.20 * font_s + 0.25 * ocr_s
+    peak = max(meta_s * 0.90, font_s * 0.85, ocr_s * 0.90, ela_s * 0.80)
     return round(min(100.0, max(weighted, peak)), 2)
 
 
@@ -90,7 +104,7 @@ def _predict_with_bundle(bundle: dict[str, Any], features: dict[str, Any]) -> fl
     """Predict tamper probability [0, 1] with preserved column ordering and scale to 0-100."""
     cols = list(bundle.get("feature_columns") or FEATURE_COLUMNS)
     row = {
-        col: (int(bool(features.get(col))) if col in ("has_editor_tag", "date_anomaly") else float(features.get(col) or 0.0))
+        col: (int(bool(features.get(col))) if col in BINARY_FEATURES else float(features.get(col) or 0.0))
         for col in cols
     }
     frame = pd.DataFrame([row], columns=cols)
@@ -100,6 +114,104 @@ def _predict_with_bundle(bundle: dict[str, Any], features: dict[str, Any]) -> fl
     else:
         prob = float(pipeline.predict(frame)[0])
     return round(min(100.0, max(0.0, prob * 100.0)), 2)
+
+
+def _build_flagged_credentials(
+    meta_res: dict[str, Any],
+    font_res: dict[str, Any],
+    ocr_res: dict[str, Any],
+    *,
+    doc_type: str = "document",
+) -> list[dict[str, Any]]:
+    """Combine font/style span anomalies, OCR mismatches, and rasterized-layer warnings."""
+    flagged: list[dict[str, Any]] = []
+
+    for item in font_res.get("flagged_credentials") or []:
+        flagged.append(
+            {
+                "doc_type": doc_type,
+                "field_text": item.get("field_text", ""),
+                "context_line": item.get("context_line", ""),
+                "page": item.get("page", 1),
+                "source": "pdf_style_anomaly",
+                "reason": item.get("reason", "Font or style deviates from dominant document style."),
+            }
+        )
+
+    for mm in ocr_res.get("mismatches") or []:
+        field_name = str(mm.get("field") or "credential")
+        extracted_val = mm.get("extracted")
+        entered_val = mm.get("entered")
+        reason = mm.get("reason") or (
+            f"Document {field_name} ({extracted_val}) does not match declared value ({entered_val})."
+        )
+        flagged.append(
+            {
+                "doc_type": doc_type,
+                "field_text": f"{field_name}: {extracted_val}",
+                "context_line": f"Declared: {entered_val} | Document: {extracted_val}",
+                "page": 1,
+                "source": "ocr_mismatch",
+                "reason": reason,
+            }
+        )
+
+    if meta_res.get("is_rasterized_pdf") and not flagged:
+        flagged.append(
+            {
+                "doc_type": doc_type,
+                "field_text": "All PDF text fields (flattened image)",
+                "context_line": "PDF contains 0 selectable text characters",
+                "page": 1,
+                "source": "rasterized_pdf",
+                "reason": (
+                    "All credential fields were flattened into a raster image, stripping vector text "
+                    "and preventing native text verification."
+                ),
+            }
+        )
+
+    return flagged
+
+
+def extract_document_features(
+    file_path: str | Path,
+    *,
+    doc_type: str = "document",
+    applicant_data: Optional[dict[str, Any]] = None,
+    ela_output_dir: Optional[str | Path] = None,
+    save_heatmap: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Extract the consistent numerical feature vector plus raw forensic sub-reports."""
+    path = Path(file_path)
+    meta_res = check_metadata(path)
+    ela_res = run_ela(path, output_dir=ela_output_dir, save_heatmap=save_heatmap)
+    font_res = check_pdf_fonts(path)
+    ocr_res = check_ocr_consistency(path, applicant_data=applicant_data)
+
+    flagged_creds = _build_flagged_credentials(meta_res, font_res, ocr_res, doc_type=doc_type)
+
+    features = {
+        "doc_type": doc_type,
+        "metadata_score": meta_res["metadata_score"],
+        "has_editor_tag": int(bool(meta_res["has_editor_tag"])),
+        "date_anomaly": int(bool(meta_res["date_anomaly"])),
+        "missing_metadata": int(bool(meta_res["missing_metadata"])),
+        "missing_metadata_count": int(meta_res.get("missing_metadata_count") or 0),
+        "trailer_id_mismatch": int(bool(meta_res.get("trailer_id_mismatch"))),
+        "trailer_id_missing": int(bool(meta_res.get("trailer_id_missing"))),
+        "incremental_saves": int(meta_res.get("incremental_saves") or 0),
+        "is_rasterized_pdf": int(bool(meta_res.get("is_rasterized_pdf"))),
+        "ela_mean": ela_res["ela_mean"],
+        "ela_std": ela_res["ela_std"],
+        "ela_max": ela_res["ela_max"],
+        "ela_high_diff_ratio": ela_res["ela_high_diff_ratio"],
+        "ela_score": ela_res["ela_score"],
+        "font_anomaly_score": font_res["font_anomaly_score"],
+        "flagged_credential_count": len(flagged_creds),
+        "ocr_mismatch_score": ocr_res["ocr_mismatch_score"],
+    }
+    return features, meta_res, ela_res, font_res, ocr_res
 
 
 def analyze_document_file(
@@ -113,38 +225,32 @@ def analyze_document_file(
     model_path: Optional[Path] = None,
     suspicious_threshold: float = DEFAULT_SUSPICIOUS_THRESHOLD,
 ) -> dict[str, Any]:
-    """Run all Feature 1 forensic extractors on a single document and score tampering."""
-    path = Path(file_path)
-
-    meta_res = check_metadata(path)
-    ela_res = run_ela(path, output_dir=ela_output_dir, save_heatmap=save_heatmap)
-    font_res = check_pdf_fonts(path)
-    ocr_res = check_ocr_consistency(path, applicant_data=applicant_data)
-
-    features = {
-        "doc_type": doc_type,
-        "metadata_score": meta_res["metadata_score"],
-        "has_editor_tag": int(bool(meta_res["has_editor_tag"])),
-        "date_anomaly": int(bool(meta_res["date_anomaly"])),
-        "ela_mean": ela_res["ela_mean"],
-        "ela_std": ela_res["ela_std"],
-        "ela_max": ela_res["ela_max"],
-        "ela_high_diff_ratio": ela_res["ela_high_diff_ratio"],
-        "ela_score": ela_res["ela_score"],
-        "font_anomaly_score": font_res["font_anomaly_score"],
-        "ocr_mismatch_score": ocr_res["ocr_mismatch_score"],
-    }
+    """Run all forensic extractors on a single document and return structured tamper verdict."""
+    features, meta_res, ela_res, font_res, ocr_res = extract_document_features(
+        file_path,
+        doc_type=doc_type,
+        applicant_data=applicant_data,
+        ela_output_dir=ela_output_dir,
+        save_heatmap=save_heatmap,
+    )
+    flagged_metadata = [
+        {"doc_type": doc_type, **item} for item in (meta_res.get("flagged_metadata") or [])
+    ]
+    flagged_credentials = _build_flagged_credentials(meta_res, font_res, ocr_res, doc_type=doc_type)
 
     heuristic_score = compute_heuristic_tamper_score(features)
     bundle = load_tamper_model(model_path) if use_ml_model else None
 
     if bundle is not None:
         ml_score = _predict_with_bundle(bundle, features)
-        # Preserve strong deterministic OCR cross-check mismatches even when ML model is trained on visual/meta features
-        if ocr_res["ocr_mismatch_score"] >= 50.0:
-            tamper_score = round(max(ml_score, heuristic_score), 2)
-        else:
-            tamper_score = ml_score
+        # Hybrid guard: preserve strong unambiguous forensic/OCR/metadata signals alongside ML probability
+        strong_forensic_signal = (
+            ocr_res["ocr_mismatch_score"] >= 50.0
+            or (meta_res["has_editor_tag"] and (meta_res["date_anomaly"] or font_res["font_anomaly_score"] >= 35.0))
+            or meta_res.get("trailer_id_mismatch")
+            or (meta_res.get("incremental_saves", 1) > 1 and meta_res["has_editor_tag"])
+        )
+        tamper_score = round(max(ml_score, heuristic_score), 2) if strong_forensic_signal else ml_score
         scoring_mode = "ml_model"
     else:
         tamper_score = heuristic_score
@@ -163,14 +269,18 @@ def analyze_document_file(
                 warnings.append(w)
 
     is_suspicious = tamper_score >= suspicious_threshold
+    status_label = "TAMPERED" if is_suspicious else "UNTAMPERED"
     routing_decision = "MANUAL_REVIEW" if is_suspicious else "CLEAN"
 
     return {
         "doc_type": doc_type,
+        "status": status_label,
         "tamper_score": tamper_score,
         "is_suspicious": is_suspicious,
         "routing_decision": routing_decision,
         "scoring_mode": scoring_mode,
+        "flagged_metadata": flagged_metadata,
+        "flagged_credentials": flagged_credentials,
         "sub_scores": {
             "metadata_score": meta_res["metadata_score"],
             "ela_score": ela_res["ela_score"],
@@ -203,6 +313,8 @@ def analyze_application_documents(
     doc_results: list[dict[str, Any]] = []
     all_reasons: list[str] = []
     all_warnings: list[str] = []
+    all_flagged_metadata: list[dict[str, Any]] = []
+    all_flagged_credentials: list[dict[str, Any]] = []
     ela_paths_by_doc_id: dict[int, str] = {}
 
     merged_ocr: dict[str, Any] = {}
@@ -243,6 +355,15 @@ def analyze_application_documents(
                 best_ela_score = res["tamper_score"]
                 best_ela_url = f"/documents/{doc_id}/ela"
                 best_ela_path = res["ela_image_path"]
+
+        for fm in res.get("flagged_metadata") or []:
+            all_flagged_metadata.append(
+                {"document_id": doc_id, "original_filename": res["original_filename"], **fm}
+            )
+        for fc in res.get("flagged_credentials") or []:
+            all_flagged_credentials.append(
+                {"document_id": doc_id, "original_filename": res["original_filename"], **fc}
+            )
 
         for r in res["reasons"]:
             prefixed = f"[{doc_type.replace('_', ' ').title()}] {r}"
@@ -301,15 +422,19 @@ def analyze_application_documents(
 
     duplicate_score = round(max((m["confidence"] for m in duplicate_matches), default=0.0), 2)
     is_suspicious = (max_score >= suspicious_threshold) or bool(duplicate_matches)
+    status_label = "TAMPERED" if is_suspicious else "UNTAMPERED"
     routing_decision = "MANUAL_REVIEW" if is_suspicious else "CLEAN"
 
     return {
         "application_id": application_id,
+        "status": status_label,
         "tamper_score": round(max_score, 2),
         "is_suspicious": is_suspicious,
         "routing_decision": routing_decision,
         "verdict": routing_decision,
         "scoring_mode": scoring_mode,
+        "flagged_metadata": all_flagged_metadata,
+        "flagged_credentials": all_flagged_credentials,
         "sub_scores": {
             "metadata_score": avg_meta,
             "ela_score": max_ela,
@@ -321,9 +446,12 @@ def analyze_application_documents(
                     "document_id": d.get("document_id"),
                     "doc_type": d["doc_type"],
                     "original_filename": d.get("original_filename"),
+                    "status": d["status"],
                     "tamper_score": d["tamper_score"],
                     "routing_decision": d["routing_decision"],
                     "sub_scores": d["sub_scores"],
+                    "flagged_metadata": d.get("flagged_metadata") or [],
+                    "flagged_credentials": d.get("flagged_credentials") or [],
                     "ela_image_url": (
                         f"/documents/{d['document_id']}/ela"
                         if d.get("document_id") and d.get("ela_image_path")

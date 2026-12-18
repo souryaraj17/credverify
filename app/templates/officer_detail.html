@@ -312,7 +312,14 @@
         <div class="cv-card mb-4">
             <div class="cv-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span>Document Verification Summary</span>
-                {{ tamper_badge(tamper_context.tamper_score if tamper_context else application.tamper_score, tamper_context.tamper_status if tamper_context else '') }}
+                <div class="d-flex align-items-center gap-2">
+                    {% if tamper_context and tamper_context.tamper_score is not none %}
+                        <span class="cv-badge {% if tamper_context.status == 'TAMPERED' %}cv-badge-rejected{% else %}cv-badge-approved{% endif %}">
+                            {{ tamper_context.status }}
+                        </span>
+                    {% endif %}
+                    {{ tamper_badge(tamper_context.tamper_score if tamper_context else application.tamper_score, tamper_context.tamper_status if tamper_context else '') }}
+                </div>
             </div>
             <div class="cv-card-body">
                 {% if tamper_context and tamper_context.tamper_score is not none %}
@@ -355,6 +362,62 @@
                             </div>
                         </div>
                     </div>
+
+                    {% if tamper_context.flagged_metadata %}
+                        <div class="mb-4">
+                            <h3 class="h6 fw-semibold mb-2">Flagged Metadata &amp; Structural Indicators</h3>
+                            <div class="table-responsive">
+                                <table class="table table-bordered cv-table cv-table-dense align-middle mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Document</th>
+                                            <th scope="col">Metadata Field</th>
+                                            <th scope="col">Raw Value</th>
+                                            <th scope="col">Reason Flagged</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for item in tamper_context.flagged_metadata %}
+                                        <tr class="cv-row-mismatch">
+                                            <td class="small text-capitalize">{{ (item.doc_type or 'document').replace('_', ' ') }}</td>
+                                            <td class="cv-mono fw-medium">{{ item.field }}</td>
+                                            <td class="cv-mono small">{{ item.value }}</td>
+                                            <td class="small">{{ item.reason }}</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    {% if tamper_context.flagged_credentials %}
+                        <div class="mb-4">
+                            <h3 class="h6 fw-semibold mb-2">Flagged Credentials / Suspected Edited Fields</h3>
+                            <div class="table-responsive">
+                                <table class="table table-bordered cv-table cv-table-dense align-middle mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Document</th>
+                                            <th scope="col">Flagged Field / Text</th>
+                                            <th scope="col">Context</th>
+                                            <th scope="col">Reason Flagged</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for item in tamper_context.flagged_credentials %}
+                                        <tr class="cv-row-mismatch">
+                                            <td class="small text-capitalize">{{ (item.doc_type or 'document').replace('_', ' ') }}</td>
+                                            <td class="fw-semibold">{{ item.field_text }}</td>
+                                            <td class="small text-muted">{{ item.context_line or ('Page ' ~ (item.page or 1)) }}</td>
+                                            <td class="small">{{ item.reason }}</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    {% endif %}
 
                     {% if tamper_context.reasons %}
                         <div class="mb-3">

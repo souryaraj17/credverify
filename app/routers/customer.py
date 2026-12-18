@@ -480,11 +480,14 @@ def get_application_verification(
     return JSONResponse(
         {
             "application_id": application.id,
+            "status": ctx["status"],
             "tamper_score": ctx["tamper_score"],
             "tamper_status": ctx["tamper_status"],
             "is_suspicious": ctx["is_suspicious"],
             "routing_decision": ctx["routing_decision"],
             "scoring_mode": ctx["scoring_mode"],
+            "flagged_metadata": ctx["flagged_metadata"],
+            "flagged_credentials": ctx["flagged_credentials"],
             "sub_scores": ctx["sub_scores"],
             "reasons": ctx["reasons"],
             "warnings": ctx["warnings"],
@@ -617,10 +620,13 @@ def trigger_document_verification(
             {
                 "document_id": document.id,
                 "application_id": application.id,
+                "status": tamper_result["status"],
                 "tamper_score": tamper_result["tamper_score"],
                 "tamper_status": application.tamper_status,
                 "routing_decision": tamper_result["routing_decision"],
                 "scoring_mode": tamper_result["scoring_mode"],
+                "flagged_metadata": tamper_result.get("flagged_metadata") or [],
+                "flagged_credentials": tamper_result.get("flagged_credentials") or [],
                 "ela_image_url": tamper_result["ela_image_url"],
                 "reasons": tamper_result["reasons"],
             }

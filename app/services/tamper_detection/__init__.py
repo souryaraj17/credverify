@@ -12,8 +12,10 @@ from app.services.tamper_detection.scorer import (
     analyze_document_file,
     clear_tamper_model_cache,
     compute_heuristic_tamper_score,
+    extract_document_features,
     load_tamper_model,
 )
+from app.services.tamper_detection.tamper_detector import detect_document_tampering
 
 __all__ = [
     "DEFAULT_SUSPICIOUS_THRESHOLD",
@@ -25,6 +27,8 @@ __all__ = [
     "check_ocr_consistency",
     "clear_tamper_model_cache",
     "compute_heuristic_tamper_score",
+    "detect_document_tampering",
+    "extract_document_features",
     "load_tamper_model",
     "run_ela",
     "check_pdf_fonts",

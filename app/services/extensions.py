@@ -67,11 +67,14 @@ def check_documents(
     if not docs and db is None:
         return {
             "application_id": application_id,
+            "status": "UNTAMPERED",
             "tamper_score": 0.0,
             "is_suspicious": False,
             "routing_decision": "CLEAN",
             "verdict": "CLEAN",
             "scoring_mode": "heuristic_fallback",
+            "flagged_metadata": [],
+            "flagged_credentials": [],
             "sub_scores": {
                 "metadata_score": 0.0,
                 "ela_score": 0.0,
@@ -113,10 +116,13 @@ def persist_tamper_result(
     application.sub_scores_json = json.dumps(tamper_result.get("sub_scores") or {})
     application.tamper_reasons_json = json.dumps(
         {
+            "status": tamper_result.get("status") or ("TAMPERED" if is_suspicious else "UNTAMPERED"),
             "reasons": tamper_result.get("reasons") or [],
             "warnings": tamper_result.get("warnings") or [],
             "scoring_mode": tamper_result.get("scoring_mode"),
             "routing_decision": tamper_result.get("routing_decision"),
+            "flagged_metadata": tamper_result.get("flagged_metadata") or [],
+            "flagged_credentials": tamper_result.get("flagged_credentials") or [],
         }
     )
     application.ela_image_path = tamper_result.get("ela_image_path")
@@ -300,17 +306,21 @@ def parse_application_tamper_context(application: Application) -> dict[str, Any]
                 ela_url = f"/documents/{doc.id}/ela"
                 break
 
+    is_suspicious = getattr(application, "tamper_status", None) == "manual_review"
     return {
+        "status": reasons_payload.get("status") or ("TAMPERED" if is_suspicious else "UNTAMPERED"),
         "tamper_score": application.tamper_score,
         "tamper_status": getattr(application, "tamper_status", None) or "pending",
-        "is_suspicious": getattr(application, "tamper_status", None) == "manual_review",
+        "is_suspicious": is_suspicious,
         "sub_scores": sub_scores,
         "documents": docs_list,
+        "flagged_metadata": list(reasons_payload.get("flagged_metadata") or []),
+        "flagged_credentials": list(reasons_payload.get("flagged_credentials") or []),
         "reasons": list(reasons_payload.get("reasons") or []),
         "warnings": list(reasons_payload.get("warnings") or []),
         "scoring_mode": reasons_payload.get("scoring_mode") or "heuristic_fallback",
         "routing_decision": reasons_payload.get("routing_decision") or (
-            "MANUAL_REVIEW" if getattr(application, "tamper_status", None) == "manual_review" else "CLEAN"
+            "MANUAL_REVIEW" if is_suspicious else "CLEAN"
         ),
         "ela_image_url": ela_url,
         "ocr_data": ocr_data,
