@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, priority_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge, anomaly_severity_badge, emi_schedule_table %}
 {% block title %}Review Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -12,12 +12,147 @@
             Applicant: <strong>{{ application.customer.full_name }}</strong> ({{ application.customer.email }})
         </p>
     </div>
-    <a href="/officer/applications" class="btn btn-outline-secondary btn-sm">Back to Queue</a>
+    <div class="d-flex gap-2">
+        <form method="post" action="/officer/applications/{{ application.id }}/reassess" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-outline-primary btn-sm">Re-run AI Risk &amp; Anomaly Check</button>
+        </form>
+        <a href="/officer/applications" class="btn btn-outline-secondary btn-sm">Back to Queue</a>
+    </div>
 </div>
 
 {% if errors.get('__all__') %}
     <div class="alert alert-danger">{{ errors.get('__all__') }}</div>
 {% endif %}
+
+{% set pd_val = application.probability_of_default if application.probability_of_default is not none else application.risk_score %}
+{% set effective_rate = (rate_breakdown.final_annual_rate if rate_breakdown and rate_breakdown.final_annual_rate is defined else (application.interest_rate or default_annual_rate)) %}
+
+<div class="card card-shadow mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-semibold">AI Credit Risk Assessment, SHAP Drivers &amp; Application Anomaly Report</span>
+        {% if application.model_version %}
+            <span class="small text-muted">Model: <code>{{ application.model_version }}</code></span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if pd_val is not none %}
+            <div class="row g-3 mb-3">
+                <div class="col-sm-6 col-lg-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="small text-muted">AI Risk Score (out of 100)</div>
+                        <div class="h3 fw-bold mb-1 {% if pd_val >= 0.50 %}text-danger{% elif pd_val >= 0.30 %}text-warning-emphasis{% elif pd_val >= 0.15 %}text-dark{% else %}text-success{% endif %}">
+                            {{ "%.1f"|format(pd_val * 100) }} <small class="fs-6 fw-normal text-muted">/ 100</small>
+                        </div>
+                        <div class="small text-muted">Credit Health: {{ "%.1f"|format((1.0 - pd_val) * 100) }}/100</div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="small text-muted">Probability of Default (PD)</div>
+                        <div class="h3 fw-bold mb-1">{{ "%.2f"|format(pd_val * 100) }}%</div>
+                        <div>{{ risk_band_badge(rate_breakdown.risk_band if rate_breakdown else application.risk_band) }}</div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="small text-muted">Personalized Annual Rate</div>
+                        <div class="h3 fw-bold text-primary mb-1">{{ "%.2f"|format(effective_rate) }}%</div>
+                        {% if rate_breakdown and rate_breakdown.is_dynamic %}
+                            <div class="small text-muted">
+                                {{ "%.2f"|format(rate_breakdown.base_rate) }}% + {{ "%.2f"|format(rate_breakdown.risk_premium) }}% + {{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="small text-muted">Anomalies Detected</div>
+                        <div class="h3 fw-bold mb-1 {% if anomalies %}text-danger{% else %}text-success{% endif %}">
+                            {{ anomalies|length }}
+                        </div>
+                        <div class="small text-muted">
+                            {% if anomalies %}Requires officer check{% else %}All checks clean{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% if advisory %}
+                {% set adv_class = "alert-danger" if advisory.recommendation_code == "decline" else ("alert-warning" if advisory.recommendation_code == "review" else "alert-success") %}
+                <div class="alert {{ adv_class }} mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <strong>AI Advisory Verdict: {{ advisory.recommendation_label }}</strong>
+                            <div class="small mt-1">{{ advisory.summary }}</div>
+                        </div>
+                        <span class="badge bg-dark">Final Verdict Authority: Loan Officer</span>
+                    </div>
+                </div>
+            {% elif rate_breakdown and rate_breakdown.requires_scrutiny %}
+                <div class="alert alert-danger mb-3">
+                    <strong>Very High Risk Flag:</strong> PD &ge; 50%. Extra officer scrutiny or rejection recommended.
+                </div>
+            {% endif %}
+
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <h6 class="fw-semibold mb-2">Top SHAP Risk Drivers</h6>
+                    {% if shap_drivers %}
+                        <ul class="list-group list-group-flush border rounded">
+                            {% for drv in shap_drivers %}
+                                {% set bar_width = [([drv.impact_pct|abs * 4.0, 6]|max), 100]|min %}
+                                <li class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <span class="small fw-semibold">{{ drv.label }}{% if drv.value %} <span class="text-muted fw-normal">({{ drv.value }})</span>{% endif %}</span>
+                                        <span class="badge {% if drv.direction == 'increases_risk' %}bg-danger-subtle text-danger{% else %}bg-success-subtle text-success{% endif %}">
+                                            {% if drv.impact_pct >= 0 %}+{% endif %}{{ "%.1f"|format(drv.impact_pct) }}% risk
+                                        </span>
+                                    </div>
+                                    <div class="shap-bar-track">
+                                        <div class="{% if drv.direction == 'increases_risk' %}shap-bar-up{% else %}shap-bar-down{% endif %}"
+                                             style="width: {{ '%.1f'|format(bar_width) }}%;"></div>
+                                    </div>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-muted small mb-0">Click "Re-run AI Risk &amp; Anomaly Check" to compute SHAP attributions.</p>
+                    {% endif %}
+                </div>
+
+                <div class="col-lg-6">
+                    <h6 class="fw-semibold mb-2">Application Anomalies &amp; Explanations</h6>
+                    {% if anomalies %}
+                        <div class="list-group">
+                            {% for item in anomalies %}
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <span class="fw-semibold small">{{ item.title }}</span>
+                                        {{ anomaly_severity_badge(item.severity) }}
+                                    </div>
+                                    <div class="small text-muted">{{ item.reason }}</div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="p-3 rounded border bg-success-subtle text-success-emphasis small">
+                            <strong>No anomalies flagged.</strong> Income, EMI burden, loan-to-income multiple, career history, maturity age, and multi-feature Isolation Forest checks are all within normal portfolio bounds.
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        {% else %}
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="text-muted">This application has not been scored by the ML risk model yet.</span>
+                <form method="post" action="/officer/applications/{{ application.id }}/reassess">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="btn btn-primary btn-sm">Run AI Risk Assessment Now</button>
+                </form>
+            </div>
+        {% endif %}
+    </div>
+</div>
 
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
@@ -36,13 +171,13 @@
 
                     <dt class="col-sm-5 text-muted">Interest Rate</dt>
                     <dd class="col-sm-7">
-                        {{ application.interest_rate or default_annual_rate }}% p.a.
+                        {{ "%.2f"|format(effective_rate) }}% p.a.
                         {% if rate_breakdown and rate_breakdown.is_dynamic %}
                             <div class="small text-muted">
-                                Base {{ rate_breakdown.base_rate }}% + Risk ({{ rate_breakdown.risk_band }}) {{ rate_breakdown.risk_premium }}% + Tenure {{ rate_breakdown.tenure_adjustment }}%
+                                Base {{ "%.2f"|format(rate_breakdown.base_rate) }}% + Risk ({{ rate_breakdown.risk_band }}) {{ "%.2f"|format(rate_breakdown.risk_premium) }}% + Tenure {{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%
                             </div>
                         {% else %}
-                            <div class="small text-muted">Default base rate (dynamic pricing activates with Feature 2)</div>
+                            <div class="small text-muted">Default base rate (pending ML assessment)</div>
                         {% endif %}
                     </dd>
 
@@ -64,14 +199,9 @@
                     <dt class="col-sm-5 text-muted">Applicant Age</dt>
                     <dd class="col-sm-7">{{ application.age }}</dd>
 
-                    <dt class="col-sm-5 text-muted">Risk Score (Future ML)</dt>
+                    <dt class="col-sm-5 text-muted">Tamper Score (Feature 1)</dt>
                     <dd class="col-sm-7 text-muted">
-                        {{ application.risk_score if application.risk_score is not none else "Not yet scored (base build)" }}
-                    </dd>
-
-                    <dt class="col-sm-5 text-muted">Tamper Score (Future ELA)</dt>
-                    <dd class="col-sm-7 text-muted">
-                        {{ application.tamper_score if application.tamper_score is not none else "Not yet checked (base build)" }}
+                        {{ application.tamper_score if application.tamper_score is not none else "Clean / Not flagged" }}
                     </dd>
 
                     <dt class="col-sm-5 text-muted">SLA Priority Score</dt>
@@ -127,11 +257,11 @@
         </div>
 
         <div class="card card-shadow">
-            <div class="card-header bg-white fw-semibold">Officer Action</div>
+            <div class="card-header bg-white fw-semibold">Officer Final Verdict</div>
             <div class="card-body">
                 {% if application.status == "submitted" %}
                     <p class="text-muted small">
-                        Move this application into <strong>Under Review</strong> before recording an approval or rejection decision.
+                        Review the AI Risk Score, SHAP drivers, and any anomalies above, then move this application into <strong>Under Review</strong> to record your approval or rejection verdict.
                     </p>
                     <form method="post" action="/officer/applications/{{ application.id }}/review">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -142,13 +272,13 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                         <div class="mb-3">
-                            <label class="form-label d-block">Decision</label>
+                            <label class="form-label d-block">Officer Verdict</label>
                             <div class="form-check form-check-inline">
                                 <input class="form-check-input {% if errors.decision %}is-invalid{% endif %}"
                                        type="radio" name="decision" id="decision_approve" value="approved"
                                        {% if form_data.get('decision') == 'approved' %}checked{% endif %}>
                                 <label class="form-check-label text-success fw-semibold" for="decision_approve">
-                                    Approve
+                                    Approve (at {{ "%.2f"|format(effective_rate) }}% p.a.)
                                 </label>
                             </div>
                             <div class="form-check form-check-inline">
@@ -165,18 +295,25 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="reason" class="form-label">
-                                Decision Reason <span class="text-danger">*</span>
-                            </label>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label for="reason" class="form-label mb-0">
+                                    Decision Reason <span class="text-danger">*</span>
+                                </label>
+                                {% if pd_val is not none %}
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="prefillAiSummaryBtn">
+                                    Insert AI Findings Summary
+                                </button>
+                                {% endif %}
+                            </div>
                             <textarea class="form-control {% if errors.reason %}is-invalid{% endif %}"
                                       id="reason" name="reason" rows="3" required
-                                      placeholder="Explain the verification findings or credit decision...">{{ form_data.get('reason', '') }}</textarea>
+                                      placeholder="Explain your verification findings, anomaly review, or credit decision...">{{ form_data.get('reason', '') }}</textarea>
                             {% if errors.reason %}
                                 <div class="invalid-feedback">{{ errors.reason }}</div>
                             {% endif %}
                         </div>
 
-                        <button type="submit" class="btn btn-dark">Submit Decision</button>
+                        <button type="submit" class="btn btn-dark">Submit Final Decision</button>
                     </form>
                 {% else %}
                     <div class="alert {% if application.status == 'approved' %}alert-success{% else %}alert-danger{% endif %} mb-0">
@@ -193,7 +330,7 @@
 </div>
 
 <div class="card card-shadow">
-    <div class="card-header bg-white fw-semibold">EMI Repayment Schedule</div>
+    <div class="card-header bg-white fw-semibold">EMI Repayment Schedule ({{ "%.2f"|format(effective_rate) }}% p.a.)</div>
     <div class="card-body p-0">
         {% if application.emi_schedule %}
             {{ emi_schedule_table(application.emi_schedule) }}
@@ -202,4 +339,27 @@
         {% endif %}
     </div>
 </div>
+
+{% if pd_val is not none %}
+<script>
+(function () {
+    const btn = document.getElementById("prefillAiSummaryBtn");
+    const reasonBox = document.getElementById("reason");
+    if (!btn || !reasonBox) return;
+    const summaryText = {{ (
+        "AI Risk Score " ~ ("%.1f"|format(pd_val * 100)) ~ "/100 (PD " ~ ("%.1f"|format(pd_val * 100)) ~ "%, " ~
+        ((rate_breakdown.risk_band_label if rate_breakdown and rate_breakdown.risk_band_label else "Scored")) ~
+        ", Rate " ~ ("%.2f"|format(effective_rate)) ~ "% p.a.). " ~
+        ("Anomalies reviewed: " ~ (anomalies|map(attribute='title')|join('; ')) ~ ". " if anomalies else "No application anomalies detected. ") ~
+        ("Key drivers: " ~ (shap_drivers[:3]|map(attribute='summary')|join('; ')) ~ "." if shap_drivers else "")
+    )|tojson }};
+    btn.addEventListener("click", function () {
+        reasonBox.value = reasonBox.value.trim()
+            ? reasonBox.value.trim() + " " + summaryText
+            : summaryText;
+        reasonBox.focus();
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}

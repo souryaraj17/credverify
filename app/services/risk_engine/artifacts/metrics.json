@@ -1,0 +1,40 @@
+{
+  "selected_model": "logistic_regression",
+  "selection_rule": "highest ROC-AUC on stratified hold-out (Brier score tie-breaker)",
+  "models": {
+    "logistic_regression": {
+      "roc_auc": 0.7866,
+      "brier_score": 0.1173,
+      "log_loss": 0.381,
+      "threshold": 0.3,
+      "precision": 0.5,
+      "recall": 0.4706,
+      "f1": 0.4848,
+      "confusion_matrix": {
+        "tn": 1475,
+        "fp": 168,
+        "fn": 189,
+        "tp": 168
+      },
+      "mean_predicted_pd": 0.1819,
+      "observed_default_rate": 0.1785
+    },
+    "random_forest": {
+      "roc_auc": 0.7807,
+      "brier_score": 0.1194,
+      "log_loss": 0.3866,
+      "threshold": 0.3,
+      "precision": 0.4853,
+      "recall": 0.4622,
+      "f1": 0.4735,
+      "confusion_matrix": {
+        "tn": 1468,
+        "fp": 175,
+        "fn": 192,
+        "tp": 165
+      },
+      "mean_predicted_pd": 0.179,
+      "observed_default_rate": 0.1785
+    }
+  }
+}

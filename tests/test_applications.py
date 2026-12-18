@@ -49,9 +49,12 @@ def test_valid_application_submit_creates_schedule_docs_and_audits(client, seed_
         app_row = db.get(Application, app_id)
         assert app_row is not None
         assert app_row.status == "submitted"
-        assert app_row.interest_rate == 11.0
+        assert app_row.interest_rate is not None and 8.5 <= app_row.interest_rate <= 17.0
         assert app_row.emi is not None and app_row.emi > 0
-        assert app_row.risk_score is None
+        assert app_row.probability_of_default is not None
+        assert 0.0 <= app_row.probability_of_default <= 1.0
+        assert app_row.risk_score == app_row.probability_of_default
+        assert app_row.risk_band in ("low", "medium", "high", "very_high")
         assert app_row.tamper_score is None
         assert app_row.priority_score is not None and app_row.priority_score >= 0
         assert app_row.sla_deadline is not None

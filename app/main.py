@@ -8,7 +8,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.database import Base, engine, ensure_schema_extensions
-from app.routers import auth, customer, officer
+from app.routers import auth, customer, officer, risk_api
+from app.services.risk_engine.predictor import preload_risk_predictor
 from app.services.scheduler import start_sla_scheduler, stop_sla_scheduler
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -16,10 +17,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize database tables, upload directory, and SLA scheduler on startup."""
+    """Initialize database tables, upload directory, ML risk predictor, and SLA scheduler on startup."""
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
     ensure_schema_extensions(engine)
+    preload_risk_predictor()
     start_sla_scheduler()
     try:
         yield
@@ -47,6 +49,7 @@ def create_app() -> FastAPI:
     application.include_router(auth.router)
     application.include_router(customer.router)
     application.include_router(officer.router)
+    application.include_router(risk_api.router)
 
     return application
 

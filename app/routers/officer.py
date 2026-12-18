@@ -25,6 +25,10 @@ from app.schemas import DecisionSchema, format_validation_errors
 from app.security import require_csrf, require_officer
 from app.services.audit import write_audit
 from app.services.extensions import get_interest_rate_breakdown
+from app.services.risk_engine.service import (
+    assess_and_persist_application,
+    parse_application_risk_context,
+)
 from app.services.scheduler import get_scheduler_status
 from app.services.sla_queue import (
     ACTIVE_QUEUE_STATUSES,
@@ -115,6 +119,7 @@ def _build_queue_view(
                         completed_at=app.updated_at,
                     ),
                     "is_active": app.status in ACTIVE_QUEUE_STATUSES,
+                    "risk_ctx": parse_application_risk_context(app),
                 }
             )
     else:
@@ -135,6 +140,7 @@ def _build_queue_view(
                         now=current,
                     ),
                     "is_active": True,
+                    "risk_ctx": parse_application_risk_context(app),
                 }
             )
 
@@ -153,6 +159,7 @@ def _build_queue_view(
                         completed_at=app.updated_at,
                     ),
                     "is_active": False,
+                    "risk_ctx": parse_application_risk_context(app),
                 }
             )
 
@@ -263,6 +270,15 @@ def officer_queue_data(
                     "customer_name": row["application"].customer.full_name,
                     "status": row["application"].status,
                     "amount_requested": row["application"].amount_requested,
+                    "probability_of_default": (
+                        row["application"].probability_of_default
+                        if row["application"].probability_of_default is not None
+                        else row["application"].risk_score
+                    ),
+                    "risk_band": row["application"].risk_band,
+                    "final_interest_rate": (
+                        row["application"].final_interest_rate or row["application"].interest_rate
+                    ),
                     "priority_score": row["breakdown"].priority_score,
                     "sla_status": row["breakdown"].sla_status,
                     "hours_remaining": row["breakdown"].hours_remaining,
@@ -279,6 +295,48 @@ def officer_queue_data(
     )
 
 
+def _officer_detail_context(
+    application: Application,
+    *,
+    now: Optional[datetime] = None,
+    form_data: Optional[dict[str, Any]] = None,
+    errors: Optional[dict[str, str]] = None,
+) -> dict[str, Any]:
+    """Assemble template context for the officer application review page."""
+    current = now or utc_now()
+    ensure_application_sla_fields(application, now=current)
+    sla_breakdown = compute_priority_breakdown(application, now=current)
+    sla_time_remaining = format_time_remaining(
+        application.sla_deadline,
+        application.status,
+        now=current,
+        completed_at=application.updated_at,
+    )
+    risk_ctx = parse_application_risk_context(application)
+    rate_breakdown = risk_ctx["rate_breakdown"]
+    if rate_breakdown is None:
+        rate_breakdown = get_interest_rate_breakdown(
+            application.risk_score, application.tenure_months
+        )
+
+    total_interest = round(sum(r.interest_part for r in application.emi_schedule), 2)
+    total_payment = round(sum(r.emi for r in application.emi_schedule), 2)
+
+    return {
+        "application": application,
+        "sla_breakdown": sla_breakdown,
+        "sla_time_remaining": sla_time_remaining,
+        "rate_breakdown": rate_breakdown,
+        "shap_drivers": risk_ctx["shap_drivers"],
+        "anomalies": risk_ctx["anomalies"],
+        "advisory": risk_ctx["advisory"],
+        "total_interest": total_interest,
+        "total_payment": total_payment,
+        "form_data": form_data or {},
+        "errors": errors or {},
+    }
+
+
 @router.get("/applications/{application_id}")
 def officer_application_detail(
     application_id: int,
@@ -286,42 +344,42 @@ def officer_application_detail(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_officer),
 ):
-    """Display full application review page with SLA priority breakdown, documents, and decision form."""
+    """Display full application review page with SLA priority, AI risk/anomalies, and decision form."""
     application = _load_application_for_officer(db, application_id)
-    now = utc_now()
-    ensure_application_sla_fields(application, now=now)
-    sla_breakdown = compute_priority_breakdown(application, now=now)
-    sla_time_remaining = format_time_remaining(
-        application.sla_deadline,
-        application.status,
-        now=now,
-        completed_at=application.updated_at,
-    )
-
-    rate_breakdown = None
-    if application.rate_breakdown_json:
-        try:
-            rate_breakdown = json.loads(application.rate_breakdown_json)
-        except ValueError:
-            rate_breakdown = None
-    if rate_breakdown is None:
-        rate_breakdown = get_interest_rate_breakdown(
-            application.risk_score, application.tenure_months
-        )
-
     return render_template(
         request,
         "officer_detail.html",
-        context={
-            "application": application,
-            "sla_breakdown": sla_breakdown,
-            "sla_time_remaining": sla_time_remaining,
-            "rate_breakdown": rate_breakdown,
-            "form_data": {},
-            "errors": {},
-        },
+        context=_officer_detail_context(application),
         current_user=current_user,
     )
+
+
+@router.post("/applications/{application_id}/reassess")
+def officer_reassess_risk(
+    application_id: int,
+    request: Request,
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_officer),
+):
+    """Officer action to re-run the AI risk model, anomaly detector, and dynamic pricing engine."""
+    require_csrf(request, csrf_token)
+    application = _load_application_for_officer(db, application_id)
+    result = assess_and_persist_application(
+        db, application, actor_user_id=current_user.id, commit=True
+    )
+    pred = result["prediction"]
+    flash(
+        request,
+        (
+            f"AI risk assessment updated for Application #{application.id}: "
+            f"Score {pred['risk_score_100']:.1f}/100 ({pred['risk_band_label']}), "
+            f"Rate {application.final_interest_rate:.2f}% p.a., "
+            f"{len(pred['anomalies'])} anomaly flag(s)."
+        ),
+        "info",
+    )
+    return RedirectResponse(url=f"/officer/applications/{application.id}", status_code=303)
 
 
 @router.post("/applications/{application_id}/review")
@@ -340,23 +398,10 @@ def officer_start_review(
     try:
         validate_status_transition(old_status, "under_review")
     except InvalidStatusTransitionError as exc:
-        now = utc_now()
-        ensure_application_sla_fields(application, now=now)
         return render_template(
             request,
             "officer_detail.html",
-            context={
-                "application": application,
-                "sla_breakdown": compute_priority_breakdown(application, now=now),
-                "sla_time_remaining": format_time_remaining(
-                    application.sla_deadline, application.status, now=now
-                ),
-                "rate_breakdown": get_interest_rate_breakdown(
-                    application.risk_score, application.tenure_months
-                ),
-                "form_data": {},
-                "errors": {"__all__": str(exc)},
-            },
+            context=_officer_detail_context(application, errors={"__all__": str(exc)}),
             current_user=current_user,
             status_code=400,
         )
@@ -398,21 +443,9 @@ def officer_decision(
         return render_template(
             request,
             "officer_detail.html",
-            context={
-                "application": application,
-                "sla_breakdown": compute_priority_breakdown(application, now=now),
-                "sla_time_remaining": format_time_remaining(
-                    application.sla_deadline,
-                    application.status,
-                    now=now,
-                    completed_at=application.updated_at,
-                ),
-                "rate_breakdown": get_interest_rate_breakdown(
-                    application.risk_score, application.tenure_months
-                ),
-                "form_data": form_data,
-                "errors": errors,
-            },
+            context=_officer_detail_context(
+                application, now=now, form_data=form_data, errors=errors
+            ),
             current_user=current_user,
             status_code=400,
         )

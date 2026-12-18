@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, risk_band_badge, anomaly_severity_badge, emi_schedule_table %}
 {% block title %}Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -24,7 +24,7 @@
             <div class="col-md-4">
                 <div class="timeline-step {% if application.status == 'under_review' %}active{% elif application.status in ['approved', 'rejected'] %}completed{% endif %}">
                     <div class="fw-semibold">2. Under Review</div>
-                    <div class="small text-muted">Officer verifying details &amp; documents</div>
+                    <div class="small text-muted">Officer verifying details, AI risk &amp; documents</div>
                 </div>
             </div>
             <div class="col-md-4">
@@ -45,6 +45,140 @@
     </div>
 </div>
 
+{% if application.status == "rejected" %}
+<div class="card border-danger card-shadow mb-4">
+    <div class="card-header bg-danger text-white fw-semibold">
+        Explainable Decision &amp; Credit Risk Reason Report
+    </div>
+    <div class="card-body">
+        <p class="mb-2">
+            <strong>Officer Decision Reason:</strong>
+            {{ application.decision_reason or "Rejected following officer review." }}
+        </p>
+        {% if shap_drivers %}
+            <hr>
+            <div class="fw-semibold mb-2">Key Factors Identified During Credit Evaluation (SHAP Explainability):</div>
+            <ul class="mb-2">
+                {% for drv in shap_drivers %}
+                    {% if drv.direction == "increases_risk" or loop.index <= 3 %}
+                    <li class="mb-1">
+                        <span class="{% if drv.direction == 'increases_risk' %}text-danger fw-semibold{% else %}text-success{% endif %}">
+                            {{ drv.summary }}
+                        </span>
+                    </li>
+                    {% endif %}
+                {% endfor %}
+            </ul>
+        {% endif %}
+        {% if anomalies %}
+            <div class="fw-semibold mt-3 mb-1">Application Anomaly Checks Noted for Review:</div>
+            <ul class="mb-0 small">
+                {% for item in anomalies %}
+                    <li><strong>{{ item.title }}:</strong> {{ item.reason }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+{% set effective_rate = (rate_breakdown.final_annual_rate if rate_breakdown and rate_breakdown.final_annual_rate is defined else (application.interest_rate or default_annual_rate)) %}
+<div class="card card-shadow mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-semibold">Personalized Interest Rate Breakdown &amp; Repayment Summary</span>
+        {% if rate_breakdown and rate_breakdown.is_dynamic %}
+            <span>{{ risk_band_badge(rate_breakdown.risk_band) }}</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if rate_breakdown and rate_breakdown.is_dynamic %}
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+                <div class="rate-pill">
+                    <span class="small text-muted">Base Rate</span>
+                    <span class="h5 mb-0">{{ "%.2f"|format(rate_breakdown.base_rate) }}%</span>
+                </div>
+                <span class="h5 text-muted mb-0 px-1">+</span>
+                <div class="rate-pill">
+                    <span class="small text-muted">Risk Premium ({{ rate_breakdown.risk_band.replace('_', ' ')|title }})</span>
+                    <span class="h5 mb-0">+{{ "%.2f"|format(rate_breakdown.risk_premium) }}%</span>
+                </div>
+                <span class="h5 text-muted mb-0 px-1">+</span>
+                <div class="rate-pill">
+                    <span class="small text-muted">Tenure Adj. ({{ application.tenure_months }}m)</span>
+                    <span class="h5 mb-0">+{{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%</span>
+                </div>
+                <span class="h5 text-muted mb-0 px-1">=</span>
+                <div class="rate-pill rate-pill-final">
+                    <span class="small text-primary fw-semibold">Your Final Rate</span>
+                    <span class="h4 mb-0 text-primary fw-bold">{{ "%.2f"|format(effective_rate) }}% <small class="fs-6 fw-normal">p.a.</small></span>
+                </div>
+            </div>
+        {% else %}
+            <p class="mb-3">
+                Applicable Annual Rate: <strong>{{ "%.2f"|format(effective_rate) }}% p.a.</strong>
+            </p>
+        {% endif %}
+
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <div class="p-3 rounded border bg-light h-100">
+                    <div class="small text-muted">Monthly EMI</div>
+                    <div class="h4 text-primary fw-bold mb-0">
+                        {% if application.emi is not none %}
+                            &#8377;{{ "{:,.2f}".format(application.emi) }}
+                        {% else %}
+                            &mdash;
+                        {% endif %}
+                    </div>
+                    <div class="small text-muted">{{ application.tenure_months }} monthly installments</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded border bg-light h-100">
+                    <div class="small text-muted">Total Interest</div>
+                    <div class="h4 fw-semibold mb-0">&#8377;{{ "{:,.2f}".format(total_interest) }}</div>
+                    <div class="small text-muted">Over full loan tenure</div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded border bg-light h-100">
+                    <div class="small text-muted">Total Payable</div>
+                    <div class="h4 fw-semibold mb-0">&#8377;{{ "{:,.2f}".format(total_payment) }}</div>
+                    <div class="small text-muted">Principal + interest</div>
+                </div>
+            </div>
+        </div>
+
+        {% if total_payment > 0 %}
+            {% set principal_pct = (application.amount_requested / total_payment * 100.0) %}
+            {% set interest_pct = 100.0 - principal_pct %}
+            <div class="mb-2">
+                <div class="d-flex justify-content-between small text-muted mb-1">
+                    <span>Principal: &#8377;{{ "{:,.0f}".format(application.amount_requested) }} ({{ "%.1f"|format(principal_pct) }}%)</span>
+                    <span>Interest: &#8377;{{ "{:,.0f}".format(total_interest) }} ({{ "%.1f"|format(interest_pct) }}%)</span>
+                </div>
+                <div class="split-progress">
+                    <div style="width: {{ '%.2f'|format(principal_pct) }}%; background-color: #0d6efd;"></div>
+                    <div style="width: {{ '%.2f'|format(interest_pct) }}%; background-color: #f59e0b;"></div>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if shap_drivers %}
+            <div class="mt-3 pt-3 border-top">
+                <div class="small fw-semibold text-muted mb-2">Key Factors Shaping Your Personalized Rate:</div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for drv in shap_drivers[:4] %}
+                        <span class="badge {% if drv.direction == 'reduces_risk' %}bg-success-subtle text-success border border-success-subtle{% else %}bg-warning-subtle text-dark border border-warning-subtle{% endif %} fw-normal py-2 px-2">
+                            {{ drv.summary }}
+                        </span>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
         <div class="card card-shadow h-100">
@@ -62,10 +196,10 @@
 
                     <dt class="col-sm-5 text-muted">Interest Rate</dt>
                     <dd class="col-sm-7">
-                        {{ application.interest_rate or default_annual_rate }}% p.a.
+                        {{ "%.2f"|format(effective_rate) }}% p.a.
                         {% if rate_breakdown and rate_breakdown.is_dynamic %}
                             <div class="small text-muted">
-                                Base {{ rate_breakdown.base_rate }}% + Risk ({{ rate_breakdown.risk_band }}) {{ rate_breakdown.risk_premium }}% + Tenure {{ rate_breakdown.tenure_adjustment }}%
+                                Base {{ "%.2f"|format(rate_breakdown.base_rate) }}% + Risk ({{ rate_breakdown.risk_band }}) {{ "%.2f"|format(rate_breakdown.risk_premium) }}% + Tenure {{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%
                             </div>
                         {% endif %}
                     </dd>
@@ -129,14 +263,157 @@
     </div>
 </div>
 
-<div class="card card-shadow">
-    <div class="card-header bg-white fw-semibold">EMI Repayment Schedule</div>
-    <div class="card-body p-0">
-        {% if application.emi_schedule %}
-            {{ emi_schedule_table(application.emi_schedule) }}
-        {% else %}
-            <p class="text-muted p-4 mb-0">No repayment schedule generated.</p>
-        {% endif %}
+<div class="card card-shadow mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Interactive What-If EMI &amp; Prepayment Simulator</span>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Preview Only &middot; Does Not Alter Application</span>
+    </div>
+    <div class="card-body">
+        <div class="row g-4 align-items-center">
+            <div class="col-lg-7">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between">
+                        <label for="simAmount" class="form-label fw-semibold mb-1">Loan Amount</label>
+                        <span id="simAmountLabel" class="fw-bold text-primary">&#8377;{{ "{:,.0f}".format(application.amount_requested) }}</span>
+                    </div>
+                    {% set max_sim_amount = [application.amount_requested * 2.5, 500000]|max %}
+                    <input type="range" class="form-range" id="simAmount"
+                           min="25000" max="{{ max_sim_amount|int }}" step="5000"
+                           value="{{ application.amount_requested|int }}">
+                </div>
+
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between">
+                        <label for="simTenure" class="form-label fw-semibold mb-1">Repayment Tenure</label>
+                        <span id="simTenureLabel" class="fw-bold text-primary">{{ application.tenure_months }} months</span>
+                    </div>
+                    <input type="range" class="form-range" id="simTenure"
+                           min="12" max="96" step="6"
+                           value="{{ application.tenure_months }}">
+                </div>
+
+                <div class="mb-0">
+                    <div class="d-flex justify-content-between">
+                        <label for="simPrepay" class="form-label fw-semibold mb-1">Optional Monthly Prepayment</label>
+                        <span id="simPrepayLabel" class="fw-bold text-success">&#8377;0 / mo</span>
+                    </div>
+                    {% set max_prepay = [(application.emi or 10000) * 2, 25000]|max %}
+                    <input type="range" class="form-range" id="simPrepay"
+                           min="0" max="{{ max_prepay|int }}" step="500" value="0">
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="p-3 rounded border bg-light">
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <span class="small text-muted">Simulated Annual Rate</span>
+                        <span id="simRateOut" class="fw-semibold">{{ "%.2f"|format(effective_rate) }}% p.a.</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <span class="small text-muted">Simulated Monthly EMI</span>
+                        <span id="simEmiOut" class="h4 text-primary fw-bold mb-0">&#8377;{{ "{:,.2f}".format(application.emi or 0) }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span class="text-muted">Total Interest</span>
+                        <span id="simInterestOut" class="fw-semibold">&#8377;{{ "{:,.2f}".format(total_interest) }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span class="text-muted">Total Payable</span>
+                        <span id="simTotalOut" class="fw-semibold">&#8377;{{ "{:,.2f}".format(total_payment) }}</span>
+                    </div>
+                    <div id="simSavingsRow" class="mt-2 pt-2 border-top small text-success fw-semibold d-none"></div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
+
+<div class="card card-shadow">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Amortization Repayment Schedule ({{ application.emi_schedule|length }} months)</span>
+        <button class="btn btn-sm btn-outline-secondary" type="button"
+                data-bs-toggle="collapse" data-bs-target="#amortizationCollapse"
+                aria-expanded="true" aria-controls="amortizationCollapse">
+            Toggle Schedule
+        </button>
+    </div>
+    <div id="amortizationCollapse" class="collapse show">
+        <div class="card-body p-0">
+            {% if application.emi_schedule %}
+                {{ emi_schedule_table(application.emi_schedule) }}
+            {% else %}
+                <p class="text-muted p-4 mb-0">No repayment schedule generated.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const amountEl = document.getElementById("simAmount");
+    const tenureEl = document.getElementById("simTenure");
+    const prepayEl = document.getElementById("simPrepay");
+    if (!amountEl || !tenureEl || !prepayEl) return;
+
+    const amountLbl = document.getElementById("simAmountLabel");
+    const tenureLbl = document.getElementById("simTenureLabel");
+    const prepayLbl = document.getElementById("simPrepayLabel");
+    const rateOut = document.getElementById("simRateOut");
+    const emiOut = document.getElementById("simEmiOut");
+    const interestOut = document.getElementById("simInterestOut");
+    const totalOut = document.getElementById("simTotalOut");
+    const savingsRow = document.getElementById("simSavingsRow");
+    const appId = {{ application.id }};
+    let debounceTimer = null;
+
+    function fmtINR(num, decimals) {
+        return "\u20b9" + Number(num).toLocaleString("en-IN", {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals
+        });
+    }
+
+    async function runSimulation() {
+        const payload = {
+            application_id: appId,
+            amount: Number(amountEl.value),
+            tenure_months: Number(tenureEl.value),
+            monthly_prepayment: Number(prepayEl.value)
+        };
+        try {
+            const resp = await fetch("/api/emi/simulate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            rateOut.textContent = Number(data.annual_rate).toFixed(2) + "% p.a.";
+            emiOut.textContent = fmtINR(data.monthly_emi, 2);
+            interestOut.textContent = fmtINR(data.total_interest, 2);
+            totalOut.textContent = fmtINR(data.total_payment, 2);
+            if (data.interest_saved > 0) {
+                savingsRow.textContent =
+                    "Prepayment saves " + fmtINR(data.interest_saved, 2) +
+                    " in interest and closes loan " + data.months_saved + " month(s) early!";
+                savingsRow.classList.remove("d-none");
+            } else {
+                savingsRow.classList.add("d-none");
+            }
+        } catch (_err) {}
+    }
+
+    function onSlide() {
+        amountLbl.textContent = fmtINR(amountEl.value, 0);
+        tenureLbl.textContent = tenureEl.value + " months";
+        prepayLbl.textContent = fmtINR(prepayEl.value, 0) + " / mo";
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(runSimulation, 120);
+    }
+
+    amountEl.addEventListener("input", onSlide);
+    tenureEl.addEventListener("input", onSlide);
+    prepayEl.addEventListener("input", onSlide);
+})();
+</script>
 {% endblock %}

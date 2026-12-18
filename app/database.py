@@ -43,8 +43,18 @@ def get_db() -> Generator[Session, None, None]:
 
 
 _APPLICATION_EXTRA_COLUMNS: dict[str, str] = {
+    "probability_of_default": "FLOAT",
     "risk_band": "VARCHAR(20)",
+    "base_rate": "FLOAT",
+    "risk_premium": "FLOAT",
+    "tenure_adjustment": "FLOAT",
+    "final_interest_rate": "FLOAT",
+    "monthly_emi": "FLOAT",
+    "shap_drivers_json": "TEXT",
+    "anomalies_json": "TEXT",
     "rate_breakdown_json": "TEXT",
+    "model_version": "VARCHAR(80)",
+    "risk_assessed_at": "DATETIME",
     "sla_hours": "FLOAT",
     "sla_deadline": "DATETIME",
     "sla_status": "VARCHAR(20) NOT NULL DEFAULT 'on_track'",

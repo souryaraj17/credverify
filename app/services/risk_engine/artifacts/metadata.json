@@ -1,0 +1,27 @@
+{
+  "version": "logistic_regression-20261217T184109Z",
+  "model_type": "logistic_regression",
+  "trained_at": "20261217T184109Z",
+  "data_source": "synthetic(n=8000,seed=42)",
+  "training_rows": 8000,
+  "train_rows": 6000,
+  "test_rows": 2000,
+  "default_rate": 0.1785,
+  "numeric_features": [
+    "log_monthly_income",
+    "log_amount",
+    "loan_to_income",
+    "emi_to_income",
+    "tenure_months",
+    "years_employed",
+    "age",
+    "employment_stability"
+  ],
+  "categorical_features": [
+    "employment_type",
+    "loan_purpose"
+  ],
+  "calibration": "sigmoid (Platt), CalibratedClassifierCV",
+  "class_imbalance": "class_weight=balanced / balanced_subsample",
+  "base_pd": 0.1658
+}

@@ -65,13 +65,17 @@ The base architecture reserves database columns and hook functions so upcoming A
    - Currently returns `{"tamper_score": None}` and is called during `POST /apply` in `app/routers/customer.py`.
    - Plug in metadata checks, Error Level Analysis (ELA), PDF font consistency, and OCR cross-checks here, returning `tamper_score` (persisted on `applications.tamper_score`).
 
-2. **ML Credit Risk Model (`app/services/extensions.py` -> `score_risk`)**:
-   - Currently returns `{"risk_score": None, "reasons": []}` right after `check_documents` in `POST /apply`.
-   - Plug in the trained Logistic Regression / XGBoost model + SHAP explanations here, persisting `applications.risk_score`.
+2. **ML Credit Risk, SHAP Explainability & Anomaly Detection (`app/services/risk_engine/`)**:
+   - **Active (Feature 2)**: Trains and compares calibrated **Logistic Regression** and **Random Forest** pipelines (`CalibratedClassifierCV`, stratified evaluation with ROC-AUC, Brier score, Precision, Recall, F1, Confusion Matrix) plus an `IsolationForest` multi-feature outlier detector.
+   - Train or refresh model artifacts (`app/services/risk_engine/artifacts/`) anytime via:
+     ```bash
+     python scripts/train_risk_model.py
+     ```
+   - Outputs calibrated `probability_of_default`, a `0–100` AI Risk Score, top plain-English **SHAP Risk Drivers** (`shap.LinearExplainer` / `shap.TreeExplainer`), **Application Anomaly Flags** with explanations, and an advisory recommendation leaving final approval/rejection authority with the loan officer.
 
-3. **Dynamic Interest Rate Engine (`app/services/extensions.py` -> `get_interest_rate` & `get_interest_rate_breakdown`)**:
-   - Currently returns `DEFAULT_ANNUAL_RATE` (`11.0`) when `risk_score is None`.
-   - Plug in risk-band pricing (`base_rate + risk_premium + tenure_adjustment`) in `get_interest_rate_breakdown`; `POST /apply` feeds the returned rate directly into `build_emi_schedule`, stores `risk_band` / `rate_breakdown_json` when `is_dynamic=True`, and Feature 3's `compute_priority` automatically uses the resulting `risk_score`.
+3. **Dynamic Interest Rate & What-If EMI Engine (`app/services/risk_engine/pricing_engine.py`, `emi_calculator.py`, `app/routers/risk_api.py`)**:
+   - **Active (Feature 2)**: Personalizes annual rates via `Base Rate (8.50%) + Risk Premium (Low +0.50% | Medium +2.25% | High +4.75% | Very High +7.50%) + Tenure Adjustment (<=24m +0.00% | 25–60m +0.50% | >60m +1.00%)`.
+   - Exposes `POST /api/risk/assess/{application_id}`, `GET /api/applications/{application_id}/rate-breakdown`, and non-mutating `POST /api/emi/simulate` (powering the Customer Portal's live What-If EMI & Prepayment Simulator).
 
 4. **SLA Priority Queue (`app/services/sla_queue.py`, `app/services/scheduler.py`, `app/routers/officer.py`)**:
    - **Active (Feature 3)**: Ranks pending applications (`submitted`, `under_review`) via `heapq` (`SLAPriorityQueue`) combining time remaining (`60%`), risk score (`25%`, using ML `risk_score` when Feature 2 is present or a deterministic income-ratio proxy until then), and loan amount (`15%`).

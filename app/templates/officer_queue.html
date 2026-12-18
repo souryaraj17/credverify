@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, priority_badge %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge %}
 {% block title %}Officer Queue - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -130,9 +130,9 @@
                             <th>Rank</th>
                             <th>ID</th>
                             <th>Customer</th>
-                            <th>Loan</th>
+                            <th>Loan &amp; Rate</th>
                             <th class="text-end">Amount</th>
-                            <th>Risk</th>
+                            <th>AI Risk &amp; Anomalies</th>
                             <th class="text-center">Priority</th>
                             <th>SLA Health &amp; Deadline</th>
                             <th>Status</th>
@@ -158,13 +158,24 @@
                             </td>
                             <td>
                                 <div>{{ app.loan_purpose }}</div>
-                                <div class="small text-muted">{{ app.tenure_months }} mos &middot; {{ app.interest_rate or default_annual_rate }}%</div>
+                                <div class="small text-muted">{{ app.tenure_months }} mos &middot; <span class="fw-semibold text-dark">{{ "%.2f"|format(app.interest_rate or default_annual_rate) }}%</span></div>
                             </td>
                             <td class="text-end fw-semibold">&#8377;{{ "{:,.0f}".format(app.amount_requested) }}</td>
                             <td class="small">
-                                {% if app.risk_score is not none %}
-                                    <span class="fw-semibold">{{ "%.2f"|format(app.risk_score) }}</span>
-                                    <div class="text-muted">ML score</div>
+                                {% set pd_val = app.probability_of_default if app.probability_of_default is not none else app.risk_score %}
+                                {% if pd_val is not none %}
+                                    <div class="d-flex align-items-center gap-1 flex-wrap">
+                                        <span class="fw-bold">{{ "%.1f"|format(pd_val * 100) }}/100</span>
+                                        <span class="text-muted">(PD {{ "%.1f"|format(pd_val * 100) }}%)</span>
+                                    </div>
+                                    <div class="mt-1 d-flex align-items-center gap-1 flex-wrap">
+                                        {{ risk_band_badge(app.risk_band) }}
+                                        {% if row.risk_ctx and row.risk_ctx.anomalies %}
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                {{ row.risk_ctx.anomalies|length }} anomaly
+                                            </span>
+                                        {% endif %}
+                                    </div>
                                 {% else %}
                                     <span>{{ "%.2f"|format(bd.risk_component) }}</span>
                                     <div class="text-muted">Proxy</div>

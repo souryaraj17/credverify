@@ -16,17 +16,12 @@ from app.database import Base, SessionLocal, engine, ensure_schema_extensions  #
 from app.models import Application, EMISchedule, User, utc_now  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services.audit import write_audit  # noqa: E402
-from app.services.emi import build_emi_schedule  # noqa: E402
-from app.services.extensions import (  # noqa: E402
-    check_documents,
-    compute_priority,
-    get_interest_rate,
-    score_risk,
+from app.services.extensions import check_documents  # noqa: E402
+from app.services.risk_engine.service import (  # noqa: E402
+    apply_risk_and_pricing_to_application,
+    assess_and_persist_application,
 )
-from app.services.sla_queue import (  # noqa: E402
-    ensure_application_sla_fields,
-    rerank_pending_applications,
-)
+from app.services.sla_queue import rerank_pending_applications  # noqa: E402
 
 
 def _get_or_create_user(db, full_name: str, email: str, password: str, role: str) -> tuple[User, bool]:
@@ -180,28 +175,8 @@ def seed() -> None:
 
                 tamper_res = check_documents(app_row.id)
                 app_row.tamper_score = tamper_res.get("tamper_score")
-                risk_res = score_risk(
-                    {
-                        "application_id": app_row.id,
-                        "amount_requested": app_row.amount_requested,
-                        "tenure_months": app_row.tenure_months,
-                        "monthly_income": app_row.monthly_income,
-                        "employment_type": app_row.employment_type,
-                        "years_employed": app_row.years_employed,
-                        "age": app_row.age,
-                    }
-                )
-                app_row.risk_score = risk_res.get("risk_score")
-                rate = get_interest_rate(app_row.risk_score, app_row.tenure_months)
-                app_row.interest_rate = rate
-
-                summary = build_emi_schedule(
-                    app_row.amount_requested, rate, app_row.tenure_months
-                )
-                app_row.emi = summary.emi
-                ensure_application_sla_fields(app_row, now=now)
-                app_row.priority_score = compute_priority(app_row, now=now)
-                app_row.last_ranked_at = now
+                assessed = apply_risk_and_pricing_to_application(app_row, now=now)
+                summary = assessed["emi_summary"]
 
                 for row in summary.schedule:
                     db.add(
@@ -241,6 +216,16 @@ def seed() -> None:
                         old_value="under_review",
                         new_value=f"{app_row.status}: {app_row.decision_reason}",
                     )
+
+        else:
+            # Backfill Feature 2 ML risk & dynamic pricing on any pre-existing unassessed demo rows
+            unassessed = db.scalars(
+                select(Application).where(Application.probability_of_default.is_(None))
+            ).all()
+            for app_row in unassessed:
+                assess_and_persist_application(
+                    db, app_row, actor_user_id=officer.id, commit=False
+                )
 
         db.commit()
         rerank_pending_applications(db, now=now)

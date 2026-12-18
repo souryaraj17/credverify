@@ -81,12 +81,22 @@ class Application(Base):
     age: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="submitted", index=True)
 
-    # Extension and calculated fields (risk/tamper stay None until Feature 1 & 2 plug in)
+    # Extension and calculated fields (Feature 1 tamper + Feature 2 ML risk & dynamic pricing)
     interest_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     emi: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     risk_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    probability_of_default: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     risk_band: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    base_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    risk_premium: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    tenure_adjustment: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    final_interest_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    monthly_emi: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    shap_drivers_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    anomalies_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     rate_breakdown_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    model_version: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    risk_assessed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     tamper_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     # Feature 3: SLA Priority Queue fields

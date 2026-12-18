@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge %}
+{% from "macros.html" import status_badge, risk_band_badge %}
 {% block title %}My Dashboard - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -22,6 +22,7 @@
                             <th>Purpose</th>
                             <th class="text-end">Amount</th>
                             <th>Tenure</th>
+                            <th>Personalized Rate</th>
                             <th class="text-end">Monthly EMI</th>
                             <th>Status</th>
                             <th>Submitted</th>
@@ -35,6 +36,12 @@
                             <td>{{ app.loan_purpose }}</td>
                             <td class="text-end">&#8377;{{ "{:,.2f}".format(app.amount_requested) }}</td>
                             <td>{{ app.tenure_months }} mos</td>
+                            <td>
+                                <span class="fw-semibold">{{ "%.2f"|format(app.interest_rate or default_annual_rate) }}%</span>
+                                {% if app.risk_band %}
+                                    <span class="ms-1">{{ risk_band_badge(app.risk_band) }}</span>
+                                {% endif %}
+                            </td>
                             <td class="text-end">
                                 {% if app.emi is not none %}
                                     &#8377;{{ "{:,.2f}".format(app.emi) }}

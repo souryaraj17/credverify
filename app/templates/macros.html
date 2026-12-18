@@ -40,6 +40,30 @@
     {%- endif -%}
 {%- endmacro %}
 
+{% macro risk_band_badge(band) -%}
+    {%- if band == "low" -%}
+        <span class="badge bg-success-subtle text-success border border-success-subtle">Low Risk</span>
+    {%- elif band == "medium" -%}
+        <span class="badge bg-warning-subtle text-dark border border-warning-subtle">Medium Risk</span>
+    {%- elif band == "high" -%}
+        <span class="badge badge-risk-high">High Risk</span>
+    {%- elif band == "very_high" -%}
+        <span class="badge bg-danger">Very High Risk</span>
+    {%- else -%}
+        <span class="badge bg-light text-muted border">Pending ML</span>
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro anomaly_severity_badge(severity) -%}
+    {%- if severity == "high" -%}
+        <span class="badge bg-danger">HIGH</span>
+    {%- elif severity == "medium" -%}
+        <span class="badge bg-warning text-dark">MEDIUM</span>
+    {%- else -%}
+        <span class="badge bg-info-subtle text-info-emphasis border">LOW</span>
+    {%- endif -%}
+{%- endmacro %}
+
 {% macro emi_schedule_table(schedule) -%}
     <div class="table-responsive">
         <table class="table table-sm table-striped table-hover align-middle mb-0">

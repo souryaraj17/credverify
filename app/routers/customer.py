@@ -32,7 +32,11 @@ from app.services.extensions import (
     compute_priority,
     get_interest_rate,
     get_interest_rate_breakdown,
-    score_risk,
+    is_document_check_clean,
+)
+from app.services.risk_engine.service import (
+    apply_risk_and_pricing_to_application,
+    parse_application_risk_context,
 )
 from app.services.sla_queue import ensure_application_sla_fields, format_time_remaining
 from app.services.storage import (
@@ -262,44 +266,31 @@ async def apply_submit(
         saved_docs.append(doc)
     db.flush()
 
-    # Extension pipeline order: check_documents -> score_risk -> get_interest_rate -> EMI -> SLA priority
+    # Extension pipeline order: check_documents -> ML risk & anomaly check -> dynamic pricing -> EMI -> SLA priority
     now = utc_now()
     application.created_at = now
 
     tamper_result = check_documents(application.id)
     application.tamper_score = tamper_result.get("tamper_score")
 
-    risk_result = score_risk(
-        {
-            "application_id": application.id,
-            "amount_requested": application.amount_requested,
-            "tenure_months": application.tenure_months,
-            "monthly_income": application.monthly_income,
-            "employment_type": application.employment_type,
-            "years_employed": application.years_employed,
-            "age": application.age,
-        }
-    )
-    application.risk_score = risk_result.get("risk_score")
-    application.risk_band = risk_result.get("risk_band")
-
-    rate_breakdown = get_interest_rate_breakdown(
-        application.risk_score, application.tenure_months
-    )
-    interest_rate = get_interest_rate(application.risk_score, application.tenure_months)
-    application.interest_rate = interest_rate
-    if rate_breakdown.get("is_dynamic"):
-        application.risk_band = application.risk_band or rate_breakdown.get("risk_band")
+    assessed_result = None
+    if is_document_check_clean(tamper_result):
+        assessed_result = apply_risk_and_pricing_to_application(application, now=now)
+        emi_summary = assessed_result["emi_summary"]
+    else:
+        rate_breakdown = get_interest_rate_breakdown(None, application.tenure_months)
+        interest_rate = get_interest_rate(None, application.tenure_months)
+        application.interest_rate = interest_rate
+        application.final_interest_rate = interest_rate
         application.rate_breakdown_json = json.dumps(rate_breakdown)
-
-    emi_summary = build_emi_schedule(
-        application.amount_requested, interest_rate, application.tenure_months
-    )
-    application.emi = emi_summary.emi
-
-    ensure_application_sla_fields(application, now=now)
-    application.priority_score = compute_priority(application, now=now)
-    application.last_ranked_at = now
+        emi_summary = build_emi_schedule(
+            application.amount_requested, interest_rate, application.tenure_months
+        )
+        application.emi = emi_summary.emi
+        application.monthly_emi = emi_summary.emi
+        ensure_application_sla_fields(application, now=now)
+        application.priority_score = compute_priority(application, now=now)
+        application.last_ranked_at = now
 
     for row in emi_summary.schedule:
         db.add(
@@ -333,6 +324,21 @@ async def apply_submit(
             new_value=(
                 f"doc_type={doc.doc_type};filename={doc.original_filename};"
                 f"size_bytes={doc.size_bytes}"
+            ),
+        )
+    if assessed_result is not None:
+        pred = assessed_result["prediction"]
+        write_audit(
+            db,
+            action="risk_assessed",
+            user_id=current_user.id,
+            application_id=application.id,
+            new_value=(
+                f"pd={application.probability_of_default:.4f};"
+                f"score_100={pred['risk_score_100']:.1f};"
+                f"band={application.risk_band};"
+                f"rate={application.final_interest_rate:.2f}%;"
+                f"anomalies={len(pred['anomalies'])}"
             ),
         )
 
@@ -375,12 +381,24 @@ def application_detail(
         application.status,
         completed_at=application.updated_at,
     )
-    rate_breakdown = None
-    if application.rate_breakdown_json:
-        try:
-            rate_breakdown = json.loads(application.rate_breakdown_json)
-        except ValueError:
-            rate_breakdown = None
+    risk_ctx = parse_application_risk_context(application)
+    rate_breakdown = risk_ctx["rate_breakdown"]
+    if rate_breakdown is None:
+        rate_breakdown = get_interest_rate_breakdown(
+            application.risk_score, application.tenure_months
+        )
+
+    if application.emi_schedule:
+        total_interest = round(sum(r.interest_part for r in application.emi_schedule), 2)
+        total_payment = round(sum(r.emi for r in application.emi_schedule), 2)
+    else:
+        fallback_sched = build_emi_schedule(
+            application.amount_requested,
+            application.interest_rate or settings.default_annual_rate,
+            application.tenure_months,
+        )
+        total_interest = fallback_sched.total_interest
+        total_payment = fallback_sched.total_payment
 
     return render_template(
         request,
@@ -389,6 +407,12 @@ def application_detail(
             "application": application,
             "sla_time_remaining": sla_time_remaining,
             "rate_breakdown": rate_breakdown,
+            "shap_drivers": risk_ctx["shap_drivers"],
+            "anomalies": risk_ctx["anomalies"],
+            "advisory": risk_ctx["advisory"],
+            "total_interest": total_interest,
+            "total_payment": total_payment,
+            "tenure_options": TENURE_OPTIONS,
         },
         current_user=current_user,
     )
