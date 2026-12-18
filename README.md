@@ -46,10 +46,18 @@ CredVerify is a role-based web application built with FastAPI, Jinja2, Bootstrap
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
+| Admin | `admin@credverify.test` | `Admin@123` |
 | Officer | `officer@credverify.test` | `Officer@123` |
 | Customer 1 | `ananya@credverify.test` | `Customer@123` |
 | Customer 2 | `rohan@credverify.test` | `Customer@123` |
 | Customer 3 | `meera@credverify.test` | `Customer@123` |
+
+## Docker Compose Setup
+
+```bash
+docker compose up --build
+```
+Open `http://127.0.0.1:8000` (includes `tesseract-ocr` and `libgl1` for full OCR and OpenCV ELA support).
 
 ## Running Tests
 
@@ -61,9 +69,18 @@ pytest -v
 
 The base architecture reserves database columns and hook functions so upcoming AI-ML and SLA modules integrate without restructuring:
 
-1. **Document Tamper Detection (`app/services/extensions.py` -> `check_documents`)**:
-   - Currently returns `{"tamper_score": None}` and is called during `POST /apply` in `app/routers/customer.py`.
-   - Plug in metadata checks, Error Level Analysis (ELA), PDF font consistency, and OCR cross-checks here, returning `tamper_score` (persisted on `applications.tamper_score`).
+1. **Document Tamper Detection (`app/services/tamper_detection/`)**:
+   - **Active (Feature 1)**: Runs PDF/EXIF metadata inspection, Error Level Analysis (ELA JPEG quality=90 + heatmap PNG), PyMuPDF font-consistency analysis, `pytesseract` + `rapidfuzz` OCR cross-checking, and fuzzy duplicate-application detection.
+   - Loads `models/tamper_model.joblib` (with weighted heuristic fallback if absent), persists `tamper_score` (0–100), `tamper_status`, `ela_image_path`, `ocr_extracted_json`, and `duplicate_flags_json`, and serves `GET /applications/{id}/verification`, `GET /documents/{id}/ela`, and `POST /documents/{id}/verify`.
+   - **Dataset & Training (`Find it Again!` + Synthetic)**:
+     Place the **Find it Again!** dataset under `data/findit2/` (official `train.txt`, `val.txt`, `test.txt` splits + `train/`, `val/`, `test/` folders) or `data/find_it_again/` (`labels.csv` or `genuine/` & `tampered/` folders), then run:
+     ```bash
+     python scripts/prepare_tamper_dataset.py
+     python scripts/train_tamper_model.py
+     ```
+     (If `data/find_it_again/` is not present locally, `prepare_tamper_dataset.py` automatically generates and extracts features from synthetic salary slips, bank statements, and ID proofs.)
+   - **Hash-Chained Audit Log & Integrity Check**:
+     All workflow events are SHA-256 hash-chained (`app/services/audit.py`). Log in as `admin@credverify.test` to inspect `/admin/integrity` or call `GET /admin/audit-log/verify`.
 
 2. **ML Credit Risk, SHAP Explainability & Anomaly Detection (`app/services/risk_engine/`)**:
    - **Active (Feature 2)**: Trains and compares calibrated **Logistic Regression** and **Random Forest** pipelines (`CalibratedClassifierCV`, stratified evaluation with ROC-AUC, Brier score, Precision, Recall, F1, Confusion Matrix) plus an `IsolationForest` multi-feature outlier detector.

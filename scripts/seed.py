@@ -50,6 +50,10 @@ def seed() -> None:
     now = utc_now()
 
     with SessionLocal() as db:
+        admin, _ = _get_or_create_user(
+            db, "System Admin", "admin@credverify.test", "Admin@123", "admin"
+        )
+        _ = admin
         officer, _ = _get_or_create_user(
             db, "Priya Sharma", "officer@credverify.test", "Officer@123", "officer"
         )
@@ -175,6 +179,7 @@ def seed() -> None:
 
                 tamper_res = check_documents(app_row.id)
                 app_row.tamper_score = tamper_res.get("tamper_score")
+                app_row.tamper_status = "clean"
                 assessed = apply_risk_and_pricing_to_application(app_row, now=now)
                 summary = assessed["emi_summary"]
 

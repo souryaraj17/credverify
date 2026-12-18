@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, risk_band_badge, anomaly_severity_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, risk_band_badge, anomaly_severity_badge, tamper_badge, emi_schedule_table %}
 {% block title %}Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -75,6 +75,14 @@
             <ul class="mb-0 small">
                 {% for item in anomalies %}
                     <li><strong>{{ item.title }}:</strong> {{ item.reason }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+        {% if tamper_context and tamper_context.reasons %}
+            <div class="fw-semibold mt-3 mb-1">Document Verification Findings:</div>
+            <ul class="mb-0 small">
+                {% for item in tamper_context.reasons %}
+                    <li>{{ item }}</li>
                 {% endfor %}
             </ul>
         {% endif %}
@@ -221,6 +229,11 @@
 
                     <dt class="col-sm-5 text-muted">Applicant Age</dt>
                     <dd class="col-sm-7">{{ application.age }}</dd>
+
+                    <dt class="col-sm-5 text-muted">Document Verification</dt>
+                    <dd class="col-sm-7">
+                        {{ tamper_badge(application.tamper_score, application.tamper_status or '') }}
+                    </dd>
 
                     {% if application.sla_deadline %}
                     <dt class="col-sm-5 text-muted">Target Review By</dt>

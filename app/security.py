@@ -106,3 +106,13 @@ def require_officer(user: User = Depends(require_authenticated_user)) -> User:
             detail="Officer access required.",
         )
     return user
+
+
+def require_admin(user: User = Depends(require_authenticated_user)) -> User:
+    """Allow access only to users with role 'admin'."""
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required.",
+        )
+    return user

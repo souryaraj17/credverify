@@ -24,7 +24,13 @@ from app.models import (
 from app.schemas import DecisionSchema, format_validation_errors
 from app.security import require_csrf, require_officer
 from app.services.audit import write_audit
-from app.services.extensions import get_interest_rate_breakdown
+from app.services.extensions import (
+    check_documents,
+    compute_priority,
+    get_interest_rate_breakdown,
+    parse_application_tamper_context,
+    persist_tamper_result,
+)
 from app.services.risk_engine.service import (
     assess_and_persist_application,
     parse_application_risk_context,
@@ -120,6 +126,7 @@ def _build_queue_view(
                     ),
                     "is_active": app.status in ACTIVE_QUEUE_STATUSES,
                     "risk_ctx": parse_application_risk_context(app),
+                    "tamper_ctx": parse_application_tamper_context(app),
                 }
             )
     else:
@@ -141,6 +148,7 @@ def _build_queue_view(
                     ),
                     "is_active": True,
                     "risk_ctx": parse_application_risk_context(app),
+                    "tamper_ctx": parse_application_tamper_context(app),
                 }
             )
 
@@ -160,6 +168,7 @@ def _build_queue_view(
                     ),
                     "is_active": False,
                     "risk_ctx": parse_application_risk_context(app),
+                    "tamper_ctx": parse_application_tamper_context(app),
                 }
             )
 
@@ -280,6 +289,9 @@ def officer_queue_data(
                         row["application"].final_interest_rate or row["application"].interest_rate
                     ),
                     "priority_score": row["breakdown"].priority_score,
+                    "tamper_score": row["application"].tamper_score,
+                    "tamper_status": row["tamper_ctx"]["tamper_status"],
+                    "duplicate_count": len(row["tamper_ctx"]["duplicate_matches"]),
                     "sla_status": row["breakdown"].sla_status,
                     "hours_remaining": row["breakdown"].hours_remaining,
                     "time_remaining": row["time_remaining"],
@@ -330,6 +342,7 @@ def _officer_detail_context(
         "shap_drivers": risk_ctx["shap_drivers"],
         "anomalies": risk_ctx["anomalies"],
         "advisory": risk_ctx["advisory"],
+        "tamper_context": parse_application_tamper_context(application),
         "total_interest": total_interest,
         "total_payment": total_payment,
         "form_data": form_data or {},
@@ -378,6 +391,33 @@ def officer_reassess_risk(
             f"{len(pred['anomalies'])} anomaly flag(s)."
         ),
         "info",
+    )
+    return RedirectResponse(url=f"/officer/applications/{application.id}", status_code=303)
+
+
+@router.post("/applications/{application_id}/verify-documents")
+def officer_verify_documents(
+    application_id: int,
+    request: Request,
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_officer),
+):
+    """Re-run Feature 1 document tampering and duplicate verification for an application."""
+    require_csrf(request, csrf_token)
+    application = _load_application_for_officer(db, application_id)
+    tamper_result = check_documents(application.id, db=db)
+    persist_tamper_result(db, application, tamper_result, actor_id=current_user.id)
+    application.priority_score = compute_priority(application)
+    db.commit()
+
+    flash(
+        request,
+        (
+            f"Document forensics re-run for Application #{application.id}: "
+            f"Tamper Score {application.tamper_score:.1f}/100 ({tamper_result['routing_decision']})."
+        ),
+        "warning" if tamper_result["is_suspicious"] else "success",
     )
     return RedirectResponse(url=f"/officer/applications/{application.id}", status_code=303)
 

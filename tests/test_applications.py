@@ -55,7 +55,8 @@ def test_valid_application_submit_creates_schedule_docs_and_audits(client, seed_
         assert 0.0 <= app_row.probability_of_default <= 1.0
         assert app_row.risk_score == app_row.probability_of_default
         assert app_row.risk_band in ("low", "medium", "high", "very_high")
-        assert app_row.tamper_score is None
+        assert app_row.tamper_score is not None and 0.0 <= app_row.tamper_score <= 100.0
+        assert app_row.tamper_status == "clean"
         assert app_row.priority_score is not None and app_row.priority_score >= 0
         assert app_row.sla_deadline is not None
         assert app_row.sla_status == "on_track"

@@ -8,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.database import Base, engine, ensure_schema_extensions
-from app.routers import auth, customer, officer, risk_api
+from app.routers import admin, auth, customer, officer, risk_api
 from app.services.risk_engine.predictor import preload_risk_predictor
 from app.services.scheduler import start_sla_scheduler, stop_sla_scheduler
 
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
     application.include_router(auth.router)
     application.include_router(customer.router)
     application.include_router(officer.router)
+    application.include_router(admin.router)
     application.include_router(risk_api.router)
 
     return application

@@ -26,6 +26,8 @@ router = APIRouter(tags=["auth"])
 
 def _home_redirect_for(user: User) -> str:
     """Return the role-appropriate home route after login."""
+    if user.role == "admin":
+        return "/admin/integrity"
     if user.role == "officer":
         return "/officer/applications"
     return "/dashboard"

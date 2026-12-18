@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Admin Audit Integrity - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Tamper-Evident Audit Log &amp; Hash-Chain Integrity</h1>
+        <p class="text-muted small mb-0">
+            Every workflow event is SHA-256 hash-chained (<code>prev_hash + timestamp + action + entity_id + payload_json</code>).
+        </p>
+    </div>
+    <button type="button" class="btn btn-primary" id="verifyIntegrityBtn">
+        Verify Integrity
+    </button>
+</div>
+
+<div id="integrityBanner"
+     class="alert {% if chain_status.valid %}alert-success{% else %}alert-danger{% endif %} mb-4"
+     role="alert">
+    {% if chain_status.valid %}
+        <strong>Hash Chain Verified:</strong> All {{ chain_status.total_entries }} audit log entry/entries match their SHA-256 chain digests.
+    {% else %}
+        <strong>Integrity Failure Detected at Entry #{{ chain_status.broken_at_id }}!</strong>
+        {{ chain_status.reason or "Audit log chain verification failed." }}
+    {% endif %}
+</div>
+
+<div class="card card-shadow">
+    <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span>Latest 100 Hash-Chained Audit Entries</span>
+        <span class="badge bg-secondary">{{ entries|length }} shown</span>
+    </div>
+    <div class="card-body p-0">
+        {% if entries %}
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Timestamp (UTC)</th>
+                            <th>Action</th>
+                            <th>Actor</th>
+                            <th>Entity</th>
+                            <th>Payload</th>
+                            <th>Prev Hash</th>
+                            <th>Entry Hash</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for entry in entries %}
+                        <tr>
+                            <td class="fw-semibold">{{ entry.id }}</td>
+                            <td class="small text-muted text-nowrap">
+                                {{ (entry.timestamp or entry.created_at).strftime("%Y-%m-%d %H:%M:%S") }}
+                            </td>
+                            <td><code>{{ entry.action }}</code></td>
+                            <td class="small">
+                                {% if entry.actor %}
+                                    {{ entry.actor.email }}
+                                {% elif entry.user %}
+                                    {{ entry.user.email }}
+                                {% else %}
+                                    system
+                                {% endif %}
+                            </td>
+                            <td class="small">
+                                {% if entry.entity_type and entry.entity_id %}
+                                    {{ entry.entity_type }} #{{ entry.entity_id }}
+                                {% elif entry.application_id %}
+                                    application #{{ entry.application_id }}
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+                            <td class="small text-muted" style="max-width: 280px; word-break: break-word;">
+                                {{ entry.payload_json or entry.new_value or "—" }}
+                            </td>
+                            <td class="small font-monospace text-muted">
+                                {{ (entry.prev_hash[:10] ~ "...") if entry.prev_hash else "—" }}
+                            </td>
+                            <td class="small font-monospace">
+                                {{ (entry.entry_hash[:10] ~ "...") if entry.entry_hash else "—" }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">No audit events recorded yet.</div>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+(function () {
+    const btn = document.getElementById("verifyIntegrityBtn");
+    const banner = document.getElementById("integrityBanner");
+    if (!btn || !banner) return;
+
+    btn.addEventListener("click", async function () {
+        btn.disabled = true;
+        btn.textContent = "Verifying...";
+        try {
+            const resp = await fetch("/admin/audit-log/verify", { credentials: "same-origin" });
+            const data = await resp.json();
+            banner.classList.remove("alert-success", "alert-danger");
+            if (data.valid) {
+                banner.classList.add("alert-success");
+                banner.innerHTML =
+                    "<strong>Hash Chain Verified:</strong> All " +
+                    data.total_entries +
+                    " audit log entry/entries match their SHA-256 chain digests.";
+            } else {
+                banner.classList.add("alert-danger");
+                banner.innerHTML =
+                    "<strong>Integrity Failure Detected at Entry #" +
+                    data.broken_at_id +
+                    "!</strong> " +
+                    (data.reason || "Hash chain mismatch detected.");
+            }
+        } catch (err) {
+            banner.classList.remove("alert-success");
+            banner.classList.add("alert-danger");
+            banner.textContent = "Could not verify audit log integrity: " + err;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Verify Integrity";
+        }
+    });
+})();
+</script>
+{% endblock %}

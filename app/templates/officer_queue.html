@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge, tamper_badge %}
 {% block title %}Officer Queue - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -133,6 +133,7 @@
                             <th>Loan &amp; Rate</th>
                             <th class="text-end">Amount</th>
                             <th>AI Risk &amp; Anomalies</th>
+                            <th>Doc Forensics</th>
                             <th class="text-center">Priority</th>
                             <th>SLA Health &amp; Deadline</th>
                             <th>Status</th>
@@ -179,6 +180,17 @@
                                 {% else %}
                                     <span>{{ "%.2f"|format(bd.risk_component) }}</span>
                                     <div class="text-muted">Proxy</div>
+                                {% endif %}
+                            </td>
+                            <td class="small">
+                                {{ tamper_badge(app.tamper_score, app.tamper_status or '') }}
+                                {% if app.tamper_score is not none %}
+                                    <div class="text-muted mt-1">{{ "%.1f"|format(app.tamper_score) }}/100</div>
+                                {% endif %}
+                                {% if row.tamper_ctx and row.tamper_ctx.duplicate_matches %}
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle mt-1">
+                                        {{ row.tamper_ctx.duplicate_matches|length }} dup match
+                                    </span>
                                 {% endif %}
                             </td>
                             <td class="text-center">

@@ -190,13 +190,20 @@ def compute_priority_breakdown(
         math.sqrt(max(0.0, float(application.amount_requested)) / AMOUNT_REFERENCE_CAP),
     )
 
+    tamper_boost = 0.0
+    if getattr(application, "tamper_status", None) == "manual_review":
+        tamper_boost = 5.0
+    elif getattr(application, "duplicate_flags_json", None) not in (None, "", "[]"):
+        tamper_boost = 3.0
+
     score = round(
         100.0
         * (
             WEIGHT_URGENCY * urgency
             + WEIGHT_RISK * risk_norm
             + WEIGHT_AMOUNT * amount_norm
-        ),
+        )
+        + tamper_boost,
         2,
     )
     sla_status = classify_sla_status(application.status, sla_deadline, now=current)
@@ -328,6 +335,8 @@ def rerank_pending_applications(
                 )
         elif breakdown.sla_status == "breached":
             breached_count += 1
+            if getattr(app, "approval_tier", "standard") == "standard":
+                app.approval_tier = "senior_escalation"
             if prev_sla_status != "breached" or app.escalated_at is None:
                 app.escalated_at = app.escalated_at or current
                 newly_breached_ids.append(app.id)

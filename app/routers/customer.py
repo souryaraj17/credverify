@@ -1,9 +1,10 @@
 """Customer loan portal, document download, and public EMI calculator routes."""
 
 import json
+from pathlib import Path
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -24,6 +25,7 @@ from app.security import (
     require_authenticated_user,
     require_csrf,
     require_customer,
+    require_officer,
 )
 from app.services.audit import write_audit
 from app.services.emi import build_emi_schedule
@@ -33,6 +35,8 @@ from app.services.extensions import (
     get_interest_rate,
     get_interest_rate_breakdown,
     is_document_check_clean,
+    parse_application_tamper_context,
+    persist_tamper_result,
 )
 from app.services.risk_engine.service import (
     apply_risk_and_pricing_to_application,
@@ -270,8 +274,25 @@ async def apply_submit(
     now = utc_now()
     application.created_at = now
 
-    tamper_result = check_documents(application.id)
-    application.tamper_score = tamper_result.get("tamper_score")
+    applicant_payload = {
+        "customer_id": current_user.id,
+        "full_name": current_user.full_name,
+        "email": current_user.email,
+        "loan_purpose": application.loan_purpose,
+        "amount_requested": application.amount_requested,
+        "tenure_months": application.tenure_months,
+        "monthly_income": application.monthly_income,
+        "employment_type": application.employment_type,
+        "years_employed": application.years_employed,
+        "age": application.age,
+    }
+    tamper_result = check_documents(
+        application.id,
+        documents=saved_docs,
+        applicant_data=applicant_payload,
+        db=db,
+    )
+    persist_tamper_result(db, application, tamper_result, actor_id=current_user.id)
 
     assessed_result = None
     if is_document_check_clean(tamper_result):
@@ -343,11 +364,21 @@ async def apply_submit(
         )
 
     db.commit()
-    flash(
-        request,
-        f"Application #{application.id} submitted successfully! Estimated EMI: ₹{application.emi:,.2f}/mo.",
-        "success",
-    )
+    if application.tamper_status == "manual_review":
+        flash(
+            request,
+            (
+                f"Application #{application.id} submitted and flagged for officer document review "
+                f"(Tamper Score: {application.tamper_score:.1f}/100). Estimated EMI: ₹{application.emi:,.2f}/mo."
+            ),
+            "warning",
+        )
+    else:
+        flash(
+            request,
+            f"Application #{application.id} submitted successfully! Estimated EMI: ₹{application.emi:,.2f}/mo.",
+            "success",
+        )
     return RedirectResponse(url=f"/applications/{application.id}", status_code=303)
 
 
@@ -410,11 +441,62 @@ def application_detail(
             "shap_drivers": risk_ctx["shap_drivers"],
             "anomalies": risk_ctx["anomalies"],
             "advisory": risk_ctx["advisory"],
+            "tamper_context": parse_application_tamper_context(application),
             "total_interest": total_interest,
             "total_payment": total_payment,
             "tenure_options": TENURE_OPTIONS,
         },
         current_user=current_user,
+    )
+
+
+def _authorize_application_access(application: Application, user: User) -> None:
+    """Allow access to owning customer, officer, or admin."""
+    is_owner = user.role == "customer" and application.customer_id == user.id
+    if not (is_owner or user.role in ("officer", "admin")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this resource.",
+        )
+
+
+@router.get("/applications/{application_id}/verification")
+def get_application_verification(
+    application_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_authenticated_user),
+):
+    """Return full Feature 1 tamper, ELA, OCR, and duplicate verification details as JSON."""
+    application = db.scalar(
+        select(Application)
+        .options(selectinload(Application.documents))
+        .where(Application.id == application_id)
+    )
+    if application is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
+    _authorize_application_access(application, current_user)
+
+    ctx = parse_application_tamper_context(application)
+    return JSONResponse(
+        {
+            "application_id": application.id,
+            "tamper_score": ctx["tamper_score"],
+            "tamper_status": ctx["tamper_status"],
+            "is_suspicious": ctx["is_suspicious"],
+            "routing_decision": ctx["routing_decision"],
+            "scoring_mode": ctx["scoring_mode"],
+            "sub_scores": ctx["sub_scores"],
+            "reasons": ctx["reasons"],
+            "warnings": ctx["warnings"],
+            "ela_image_url": ctx["ela_image_url"],
+            "ocr_data": ctx["ocr_data"],
+            "duplicate_matches": ctx["duplicate_matches"],
+            "checked_at": (
+                application.tamper_checked_at.isoformat()
+                if application.tamper_checked_at
+                else None
+            ),
+        }
     )
 
 
@@ -460,3 +542,96 @@ def download_document(
         media_type=document.content_type,
         filename=document.original_filename,
     )
+
+
+@router.get("/documents/{document_id}/ela")
+def download_document_ela(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_authenticated_user),
+):
+    """Serve the generated ELA heatmap PNG securely for an application document."""
+    document = db.scalar(
+        select(Document)
+        .options(selectinload(Document.application))
+        .where(Document.id == document_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    _authorize_application_access(document.application, current_user)
+
+    if not document.ela_image_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ELA heatmap is not available for this document.",
+        )
+
+    try:
+        ela_path = resolve_stored_path(document.ela_image_path)
+    except FileValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    if not ela_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ELA heatmap file is missing on storage.",
+        )
+
+    return FileResponse(
+        path=str(ela_path),
+        media_type="image/png",
+        filename=f"{Path(document.original_filename).stem}_ela.png",
+    )
+
+
+@router.post("/documents/{document_id}/verify")
+def trigger_document_verification(
+    document_id: int,
+    request: Request,
+    csrf_token: str = Form(""),
+    response_format: str = Query(default="", alias="format"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_officer),
+):
+    """Officer trigger to re-run Feature 1 verification for a document's application."""
+    require_csrf(request, csrf_token)
+    document = db.scalar(
+        select(Document)
+        .options(
+            selectinload(Document.application).selectinload(Application.documents),
+            selectinload(Document.application).selectinload(Application.customer),
+        )
+        .where(Document.id == document_id)
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    application = document.application
+    tamper_result = check_documents(application.id, db=db)
+    persist_tamper_result(db, application, tamper_result, actor_id=current_user.id)
+    application.priority_score = compute_priority(application)
+    db.commit()
+
+    if response_format == "json" or "application/json" in (request.headers.get("accept") or ""):
+        return JSONResponse(
+            {
+                "document_id": document.id,
+                "application_id": application.id,
+                "tamper_score": tamper_result["tamper_score"],
+                "tamper_status": application.tamper_status,
+                "routing_decision": tamper_result["routing_decision"],
+                "scoring_mode": tamper_result["scoring_mode"],
+                "ela_image_url": tamper_result["ela_image_url"],
+                "reasons": tamper_result["reasons"],
+            }
+        )
+
+    flash(
+        request,
+        (
+            f"Document verification re-run for Application #{application.id}: "
+            f"Tamper Score {application.tamper_score:.1f}/100 ({tamper_result['routing_decision']})."
+        ),
+        "warning" if tamper_result["is_suspicious"] else "info",
+    )
+    return RedirectResponse(url=f"/officer/applications/{application.id}", status_code=303)

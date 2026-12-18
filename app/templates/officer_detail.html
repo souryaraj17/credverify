@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge, anomaly_severity_badge, emi_schedule_table %}
+{% from "macros.html" import status_badge, sla_badge, priority_badge, risk_band_badge, anomaly_severity_badge, tamper_badge, emi_schedule_table %}
 {% block title %}Review Application #{{ application.id }} - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -27,6 +27,224 @@
 
 {% set pd_val = application.probability_of_default if application.probability_of_default is not none else application.risk_score %}
 {% set effective_rate = (rate_breakdown.final_annual_rate if rate_breakdown and rate_breakdown.final_annual_rate is defined else (application.interest_rate or default_annual_rate)) %}
+
+<div class="card card-shadow mb-4 {% if tamper_context and tamper_context.is_suspicious %}border-danger{% endif %}">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="fw-semibold">Document Forensics &amp; Tamper Verification (Feature 1)</span>
+            {{ tamper_badge(tamper_context.tamper_score if tamper_context else application.tamper_score, tamper_context.tamper_status if tamper_context else '') }}
+            {% if application.approval_tier and application.approval_tier != "standard" %}
+                <span class="badge bg-dark-subtle text-dark border">{{ application.approval_tier.replace('_', ' ')|title }}</span>
+            {% endif %}
+        </div>
+        <form method="post" action="/officer/applications/{{ application.id }}/verify-documents" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-outline-dark btn-sm">Re-run Document Forensics</button>
+        </form>
+    </div>
+    <div class="card-body">
+        {% if tamper_context and tamper_context.is_suspicious %}
+            <div class="alert alert-danger mb-3">
+                <strong>Manual Document Review Alert:</strong> Suspicious signals or duplicate matches were detected. Final approval/rejection remains with the officer.
+            </div>
+        {% endif %}
+
+        {% if tamper_context and tamper_context.tamper_score is not none %}
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">Tamper Score</div>
+                        <div class="h5 fw-bold mb-0 {% if tamper_context.tamper_score >= 50 %}text-danger{% elif tamper_context.tamper_score >= 25 %}text-warning-emphasis{% else %}text-success{% endif %}">
+                            {{ "%.1f"|format(tamper_context.tamper_score) }}<small class="fs-6 text-muted">/100</small>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.72rem;">{{ tamper_context.scoring_mode }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">Metadata</div>
+                        <div class="h5 fw-semibold mb-0">{{ "%.1f"|format(tamper_context.sub_scores.get('metadata_score', 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">ELA Score</div>
+                        <div class="h5 fw-semibold mb-0">{{ "%.1f"|format(tamper_context.sub_scores.get('ela_score', 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">PDF Fonts</div>
+                        <div class="h5 fw-semibold mb-0">{{ "%.1f"|format(tamper_context.sub_scores.get('font_anomaly_score', 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">OCR Match</div>
+                        <div class="h5 fw-semibold mb-0">{{ "%.1f"|format(tamper_context.sub_scores.get('ocr_mismatch_score', 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="p-2 rounded border bg-light text-center h-100">
+                        <div class="small text-muted">Duplicate</div>
+                        <div class="h5 fw-semibold mb-0">{{ "%.1f"|format(tamper_context.sub_scores.get('duplicate_score', 0)) }}</div>
+                    </div>
+                </div>
+            </div>
+
+            {% if tamper_context.reasons %}
+                <div class="mb-3">
+                    <div class="fw-semibold small mb-1">Triggered Verification Reasons</div>
+                    <ul class="mb-0 small text-danger">
+                        {% for reason in tamper_context.reasons %}
+                            <li>{{ reason }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% else %}
+                <div class="p-2 rounded border bg-success-subtle text-success-emphasis small mb-3">
+                    All metadata, ELA, PDF font consistency, OCR cross-check, and duplicate checks passed cleanly.
+                </div>
+            {% endif %}
+
+            {% if tamper_context.warnings %}
+                <div class="alert alert-secondary py-2 px-3 small mb-3">
+                    <strong>Notes:</strong> {{ tamper_context.warnings|join(' | ') }}
+                </div>
+            {% endif %}
+        {% else %}
+            <p class="text-muted small mb-3">Document forensics have not been run on this application yet.</p>
+        {% endif %}
+
+        {% if tamper_context and tamper_context.duplicate_matches %}
+            <div class="alert alert-warning mb-3">
+                <div class="fw-semibold mb-1">Duplicate Application Alert</div>
+                <ul class="mb-0 small">
+                    {% for dup in tamper_context.duplicate_matches %}
+                        <li>
+                            Matches <a href="/officer/applications/{{ dup.application_id }}">Application #{{ dup.application_id }}</a>
+                            ({{ dup.customer_name }}, status: {{ dup.status }}, confidence: {{ dup.confidence }}%) &mdash; {{ dup.reasons|join('; ') }}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        {% if tamper_context and tamper_context.ocr_data %}
+            {% set extracted = tamper_context.ocr_data.get('extracted') or {} %}
+            {% set entered = tamper_context.ocr_data.get('entered') or {} %}
+            {% set mismatches = tamper_context.ocr_data.get('mismatches') or [] %}
+            {% set mismatch_fields = mismatches|map(attribute='field')|list %}
+            <div class="mb-3">
+                <div class="fw-semibold small mb-2">OCR Extracted vs. Applicant-Entered Fields</div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Field</th>
+                                <th>Applicant Entered</th>
+                                <th>Extracted From Document</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="{% if 'full_name' in mismatch_fields %}table-danger{% endif %}">
+                                <td>Full Name</td>
+                                <td>{{ entered.get('full_name') or application.customer.full_name }}</td>
+                                <td>{{ extracted.get('name') or '—' }}</td>
+                                <td>
+                                    {% if 'full_name' in mismatch_fields %}
+                                        <span class="badge bg-danger">Mismatch</span>
+                                    {% elif extracted.get('name') %}
+                                        <span class="badge bg-success">Matched</span>
+                                    {% else %}
+                                        <span class="badge bg-light text-muted border">Not Extracted</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr class="{% if 'monthly_income' in mismatch_fields %}table-danger{% endif %}">
+                                <td>Monthly Income</td>
+                                <td>&#8377;{{ "{:,.2f}".format(application.monthly_income) }}</td>
+                                <td>
+                                    {% if extracted.get('monthly_income') is not none %}
+                                        &#8377;{{ "{:,.2f}".format(extracted.get('monthly_income')) }}
+                                    {% else %}
+                                        &mdash;
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if 'monthly_income' in mismatch_fields %}
+                                        <span class="badge bg-danger">Mismatch</span>
+                                    {% elif extracted.get('monthly_income') is not none %}
+                                        <span class="badge bg-success">Matched</span>
+                                    {% else %}
+                                        <span class="badge bg-light text-muted border">Not Extracted</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>Extracted DOB / ID (PAN)</td>
+                                <td class="text-muted">&mdash;</td>
+                                <td>{{ extracted.get('dob') or '—' }} / {{ extracted.get('id_number') or '—' }}</td>
+                                <td><span class="badge bg-light text-dark border">Reference</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if application.documents %}
+            <div class="fw-semibold small mb-2">Side-by-Side Document &amp; ELA Heatmap Preview</div>
+            <div class="row g-3">
+                {% for doc in application.documents %}
+                <div class="col-12">
+                    <div class="border rounded p-3 bg-light">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                            <div>
+                                <span class="fw-semibold text-capitalize">{{ doc.doc_type.replace('_', ' ') }}</span>
+                                <span class="small text-muted ms-1">({{ doc.original_filename }})</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                {{ tamper_badge(doc.tamper_score, doc.tamper_status or '') }}
+                                <form method="post" action="/documents/{{ doc.id }}/verify" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Verify Doc</button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <div class="small text-muted mb-1">Original Document</div>
+                                {% if doc.content_type.startswith('image/') %}
+                                    <img src="/documents/{{ doc.id }}/download" alt="Original {{ doc.original_filename }}"
+                                         class="img-fluid rounded border bg-white" style="max-height: 240px; object-fit: contain;">
+                                {% else %}
+                                    <div class="p-3 border rounded bg-white d-flex justify-content-between align-items-center">
+                                        <span class="small">PDF Document: <code>{{ doc.original_filename }}</code></span>
+                                        <a href="/documents/{{ doc.id }}/download" class="btn btn-sm btn-outline-primary">Open / Download</a>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-6">
+                                <div class="small text-muted mb-1">Error Level Analysis (ELA) Heatmap</div>
+                                {% if doc.ela_image_path %}
+                                    <img src="/documents/{{ doc.id }}/ela" alt="ELA Heatmap for {{ doc.original_filename }}"
+                                         class="img-fluid rounded border bg-dark" style="max-height: 240px; object-fit: contain;">
+                                {% else %}
+                                    <div class="p-3 border rounded bg-white text-muted small">
+                                        ELA heatmap unavailable for this file.
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+</div>
 
 <div class="card card-shadow mb-4">
     <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -200,8 +418,11 @@
                     <dd class="col-sm-7">{{ application.age }}</dd>
 
                     <dt class="col-sm-5 text-muted">Tamper Score (Feature 1)</dt>
-                    <dd class="col-sm-7 text-muted">
-                        {{ application.tamper_score if application.tamper_score is not none else "Clean / Not flagged" }}
+                    <dd class="col-sm-7">
+                        {{ tamper_badge(application.tamper_score, application.tamper_status or '') }}
+                        {% if application.tamper_score is not none %}
+                            <span class="small text-muted ms-1">{{ "%.1f"|format(application.tamper_score) }} / 100</span>
+                        {% endif %}
                     </dd>
 
                     <dt class="col-sm-5 text-muted">SLA Priority Score</dt>

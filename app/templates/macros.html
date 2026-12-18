@@ -64,6 +64,18 @@
     {%- endif -%}
 {%- endmacro %}
 
+{% macro tamper_badge(score, tamper_status="") -%}
+    {%- if tamper_status == "manual_review" or (score is not none and score >= 50) -%}
+        <span class="badge bg-danger">High Risk (Manual Review)</span>
+    {%- elif score is not none and score >= 25 -%}
+        <span class="badge bg-warning text-dark">Warning</span>
+    {%- elif score is not none -%}
+        <span class="badge bg-success">Clean</span>
+    {%- else -%}
+        <span class="badge bg-light text-muted border">Pending</span>
+    {%- endif -%}
+{%- endmacro %}
+
 {% macro emi_schedule_table(schedule) -%}
     <div class="table-responsive">
         <table class="table table-sm table-striped table-hover align-middle mb-0">

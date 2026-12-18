@@ -24,6 +24,7 @@
                             <th>Application</th>
                             <th>Old Value</th>
                             <th>New Value</th>
+                            <th>Entry Hash</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -48,6 +49,7 @@
                             </td>
                             <td class="small text-muted">{{ entry.old_value or "—" }}</td>
                             <td class="small">{{ entry.new_value or "—" }}</td>
+                            <td class="small font-monospace text-muted">{{ (entry.entry_hash[:10] ~ "...") if entry.entry_hash else "—" }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

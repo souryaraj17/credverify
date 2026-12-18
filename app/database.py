@@ -60,23 +60,58 @@ _APPLICATION_EXTRA_COLUMNS: dict[str, str] = {
     "sla_status": "VARCHAR(20) NOT NULL DEFAULT 'on_track'",
     "escalated_at": "DATETIME",
     "last_ranked_at": "DATETIME",
+    "tamper_status": "VARCHAR(30)",
+    "sub_scores_json": "TEXT",
+    "tamper_reasons_json": "TEXT",
+    "ela_image_path": "VARCHAR(500)",
+    "ocr_extracted_json": "TEXT",
+    "duplicate_flags_json": "TEXT",
+    "tamper_checked_at": "DATETIME",
+    "approval_tier": "VARCHAR(30) NOT NULL DEFAULT 'standard'",
+}
+
+_DOCUMENT_EXTRA_COLUMNS: dict[str, str] = {
+    "tamper_score": "FLOAT",
+    "tamper_status": "VARCHAR(30)",
+    "ela_image_path": "VARCHAR(500)",
+    "verification_json": "TEXT",
+}
+
+_AUDIT_LOG_EXTRA_COLUMNS: dict[str, str] = {
+    "actor_id": "INTEGER",
+    "entity_type": "VARCHAR(40)",
+    "entity_id": "INTEGER",
+    "payload_json": "TEXT",
+    "prev_hash": "VARCHAR(64)",
+    "entry_hash": "VARCHAR(64)",
+    "timestamp": "DATETIME",
 }
 
 
 def ensure_schema_extensions(target_engine=None) -> None:
-    """Safely add SLA and Feature-2 extension columns to pre-existing databases."""
+    """Safely add Feature 1, 2, 3, and hash-chain audit columns to pre-existing databases."""
     eng = target_engine or engine
     inspector = inspect(eng)
-    if "applications" not in inspector.get_table_names():
-        return
+    table_names = set(inspector.get_table_names())
 
-    existing_cols = {col["name"] for col in inspector.get_columns("applications")}
-    missing = [
-        (name, ddl) for name, ddl in _APPLICATION_EXTRA_COLUMNS.items() if name not in existing_cols
-    ]
-    if not missing:
+    table_column_map = {
+        "applications": _APPLICATION_EXTRA_COLUMNS,
+        "documents": _DOCUMENT_EXTRA_COLUMNS,
+        "audit_log": _AUDIT_LOG_EXTRA_COLUMNS,
+    }
+
+    statements: list[str] = []
+    for table_name, expected_cols in table_column_map.items():
+        if table_name not in table_names:
+            continue
+        existing = {col["name"] for col in inspector.get_columns(table_name)}
+        for col_name, col_ddl in expected_cols.items():
+            if col_name not in existing:
+                statements.append(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}")
+
+    if not statements:
         return
 
     with eng.begin() as conn:
-        for col_name, col_ddl in missing:
-            conn.execute(text(f"ALTER TABLE applications ADD COLUMN {col_name} {col_ddl}"))
+        for stmt in statements:
+            conn.execute(text(stmt))
