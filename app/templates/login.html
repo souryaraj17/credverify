@@ -1,45 +1,56 @@
-{% extends "base.html" %}
-{% block title %}Login - {{ app_name }}{% endblock %}
+{% extends "customer_base.html" %}
+{% from "macros.html" import form_input %}
+{% block title %}Sign In &mdash; {{ app_name }}{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6 col-lg-5">
-        <div class="card card-shadow">
-            <div class="card-body p-4">
-                <h2 class="h4 mb-3">Sign In to {{ app_name }}</h2>
+<div class="cv-auth-card">
+    <div class="cv-card">
+        <div class="cv-card-header d-flex justify-content-between align-items-center">
+            <span>Sign In to {{ app_name }}</span>
+            <span class="cv-badge cv-badge-neutral">All Roles</span>
+        </div>
+        <div class="cv-card-body p-4">
+            <p class="text-muted small mb-3">
+                Sign in with your registered Applicant, Loan Officer, or System Administrator credentials.
+            </p>
 
-                {% if errors.get('__all__') %}
-                    <div class="alert alert-danger">{{ errors.get('__all__') }}</div>
-                {% endif %}
-
-                <form method="post" action="/login" novalidate>
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-                    <div class="mb-3">
-                        <label for="email" class="form-label">Email Address</label>
-                        <input type="email" class="form-control {% if errors.email %}is-invalid{% endif %}"
-                               id="email" name="email" required
-                               value="{{ form_data.get('email', '') }}">
-                        {% if errors.email %}
-                            <div class="invalid-feedback">{{ errors.email }}</div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" class="form-control {% if errors.password %}is-invalid{% endif %}"
-                               id="password" name="password" required>
-                        {% if errors.password %}
-                            <div class="invalid-feedback">{{ errors.password }}</div>
-                        {% endif %}
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100">Login</button>
-                </form>
-
-                <div class="text-center mt-3 small">
-                    New customer? <a href="/register">Create an account</a>.
+            {% if errors.get('__all__') %}
+                <div class="alert cv-alert cv-alert-danger py-2 px-3 mb-3" role="alert">
+                    {{ errors.get('__all__') }}
                 </div>
+            {% endif %}
+
+            <form method="post" action="/login" novalidate>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                <div class="mb-3">
+                    {{ form_input(
+                        name='email',
+                        label='Email Address',
+                        value=form_data.get('email', ''),
+                        input_type='email',
+                        required=True,
+                        error=errors.get('email', ''),
+                        autocomplete='username'
+                    ) }}
+                </div>
+
+                <div class="mb-4">
+                    {{ form_input(
+                        name='password',
+                        label='Password',
+                        input_type='password',
+                        required=True,
+                        error=errors.get('password', ''),
+                        autocomplete='current-password'
+                    ) }}
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100">Sign In</button>
+            </form>
+
+            <div class="border-top mt-4 pt-3 text-center small text-muted">
+                New loan applicant? <a href="/register">Register for an Applicant Account</a>.
             </div>
         </div>
     </div>

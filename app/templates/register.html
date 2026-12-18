@@ -1,63 +1,78 @@
-{% extends "base.html" %}
-{% block title %}Register - {{ app_name }}{% endblock %}
+{% extends "customer_base.html" %}
+{% from "macros.html" import form_input %}
+{% block title %}Applicant Registration &mdash; {{ app_name }}{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6 col-lg-5">
-        <div class="card card-shadow">
-            <div class="card-body p-4">
-                <h2 class="h4 mb-3">Create Customer Account</h2>
-                <p class="text-muted small mb-4">
-                    Register to apply for loans, upload verification documents, and track your application status.
-                </p>
+<div class="cv-auth-card">
+    <div class="cv-card">
+        <div class="cv-card-header d-flex justify-content-between align-items-center">
+            <span>Applicant Registration</span>
+            <span class="cv-badge cv-badge-navy">Customer Portal</span>
+        </div>
+        <div class="cv-card-body p-4">
+            <p class="text-muted small mb-3">
+                Create an applicant account to submit loan applications, upload supporting documents, and view repayment schedules.
+            </p>
 
-                <form method="post" action="/register" novalidate>
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <form method="post" action="/register" novalidate>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-                    <div class="mb-3">
-                        <label for="full_name" class="form-label">Full Name</label>
-                        <input type="text" class="form-control {% if errors.full_name %}is-invalid{% endif %}"
-                               id="full_name" name="full_name" required minlength="2" maxlength="120"
-                               value="{{ form_data.get('full_name', '') }}">
-                        {% if errors.full_name %}
-                            <div class="invalid-feedback">{{ errors.full_name }}</div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="email" class="form-label">Email Address</label>
-                        <input type="email" class="form-control {% if errors.email %}is-invalid{% endif %}"
-                               id="email" name="email" required
-                               value="{{ form_data.get('email', '') }}">
-                        {% if errors.email %}
-                            <div class="invalid-feedback">{{ errors.email }}</div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password (minimum 8 characters)</label>
-                        <input type="password" class="form-control {% if errors.password %}is-invalid{% endif %}"
-                               id="password" name="password" required minlength="8">
-                        {% if errors.password %}
-                            <div class="invalid-feedback">{{ errors.password }}</div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="confirm_password" class="form-label">Confirm Password</label>
-                        <input type="password" class="form-control {% if errors.confirm_password %}is-invalid{% endif %}"
-                               id="confirm_password" name="confirm_password" required minlength="8">
-                        {% if errors.confirm_password %}
-                            <div class="invalid-feedback">{{ errors.confirm_password }}</div>
-                        {% endif %}
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100">Register</button>
-                </form>
-
-                <div class="text-center mt-3 small">
-                    Already have an account? <a href="/login">Login here</a>.
+                <div class="mb-3">
+                    {{ form_input(
+                        name='full_name',
+                        label='Full Name (as per ID proof)',
+                        value=form_data.get('full_name', ''),
+                        input_type='text',
+                        required=True,
+                        minlength='2',
+                        maxlength='120',
+                        error=errors.get('full_name', ''),
+                        autocomplete='name'
+                    ) }}
                 </div>
+
+                <div class="mb-3">
+                    {{ form_input(
+                        name='email',
+                        label='Email Address',
+                        value=form_data.get('email', ''),
+                        input_type='email',
+                        required=True,
+                        error=errors.get('email', ''),
+                        autocomplete='email'
+                    ) }}
+                </div>
+
+                <div class="mb-3">
+                    {{ form_input(
+                        name='password',
+                        label='Password',
+                        input_type='password',
+                        required=True,
+                        minlength='8',
+                        error=errors.get('password', ''),
+                        help_text='Minimum 8 characters.',
+                        autocomplete='new-password'
+                    ) }}
+                </div>
+
+                <div class="mb-4">
+                    {{ form_input(
+                        name='confirm_password',
+                        label='Confirm Password',
+                        input_type='password',
+                        required=True,
+                        minlength='8',
+                        error=errors.get('confirm_password', ''),
+                        autocomplete='new-password'
+                    ) }}
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100">Create Applicant Account</button>
+            </form>
+
+            <div class="border-top mt-4 pt-3 text-center small text-muted">
+                Already registered? <a href="/login">Sign in to your account</a>.
             </div>
         </div>
     </div>

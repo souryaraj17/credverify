@@ -1,47 +1,65 @@
-{% extends "base.html" %}
-{% from "macros.html" import emi_schedule_table %}
-{% block title %}EMI Calculator - {{ app_name }}{% endblock %}
+{% extends "customer_base.html" %}
+{% from "macros.html" import breadcrumb_nav, form_input, emi_schedule_table %}
+{% block title %}EMI Calculator &mdash; {{ app_name }}{% endblock %}
+
+{% block breadcrumbs %}
+{{ breadcrumb_nav([("Home", "/"), ("EMI Calculator", "")]) }}
+{% endblock %}
 
 {% block content %}
+<div class="cv-page-header">
+    <h1 class="cv-page-title">EMI &amp; Repayment Schedule Calculator</h1>
+    <p class="cv-page-subtitle">
+        Compute monthly installments and inspect the full principal and interest amortization schedule.
+    </p>
+</div>
+
 <div class="row g-4">
     <div class="col-lg-4">
-        <div class="card card-shadow">
-            <div class="card-header bg-white fw-semibold">EMI Calculator</div>
-            <div class="card-body">
+        <div class="cv-card">
+            <div class="cv-card-header">Loan Parameters</div>
+            <div class="cv-card-body">
                 <form method="post" action="/emi-calculator" novalidate>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                     <div class="mb-3">
-                        <label for="amount" class="form-label">Loan Amount (&#8377;)</label>
-                        <input type="number" step="0.01" min="1"
-                               class="form-control {% if errors.amount %}is-invalid{% endif %}"
-                               id="amount" name="amount" required
-                               value="{{ form_data.get('amount', '100000') }}">
-                        {% if errors.amount %}
-                            <div class="invalid-feedback">{{ errors.amount }}</div>
-                        {% endif %}
+                        {{ form_input(
+                            name='amount',
+                            label='Loan Amount (INR)',
+                            value=form_data.get('amount', '100000'),
+                            input_type='number',
+                            required=True,
+                            step='0.01',
+                            min_val='1',
+                            error=errors.get('amount', '')
+                        ) }}
                     </div>
 
                     <div class="mb-3">
-                        <label for="annual_rate" class="form-label">Annual Interest Rate (%)</label>
-                        <input type="number" step="0.01" min="0" max="100"
-                               class="form-control {% if errors.annual_rate %}is-invalid{% endif %}"
-                               id="annual_rate" name="annual_rate" required
-                               value="{{ form_data.get('annual_rate', default_annual_rate) }}">
-                        {% if errors.annual_rate %}
-                            <div class="invalid-feedback">{{ errors.annual_rate }}</div>
-                        {% endif %}
+                        {{ form_input(
+                            name='annual_rate',
+                            label='Annual Interest Rate (% p.a.)',
+                            value=form_data.get('annual_rate', default_annual_rate),
+                            input_type='number',
+                            required=True,
+                            step='0.01',
+                            min_val='0',
+                            max_val='100',
+                            error=errors.get('annual_rate', '')
+                        ) }}
                     </div>
 
                     <div class="mb-4">
-                        <label for="tenure_months" class="form-label">Tenure (Months)</label>
-                        <input type="number" min="1" max="480"
-                               class="form-control {% if errors.tenure_months %}is-invalid{% endif %}"
-                               id="tenure_months" name="tenure_months" required
-                               value="{{ form_data.get('tenure_months', '12') }}">
-                        {% if errors.tenure_months %}
-                            <div class="invalid-feedback">{{ errors.tenure_months }}</div>
-                        {% endif %}
+                        {{ form_input(
+                            name='tenure_months',
+                            label='Tenure (Months)',
+                            value=form_data.get('tenure_months', '12'),
+                            input_type='number',
+                            required=True,
+                            min_val='1',
+                            max_val='480',
+                            error=errors.get('tenure_months', '')
+                        ) }}
                     </div>
 
                     <button type="submit" class="btn btn-primary w-100">Calculate Schedule</button>
@@ -54,36 +72,37 @@
         {% if summary %}
             <div class="row g-3 mb-4">
                 <div class="col-sm-4">
-                    <div class="card card-shadow text-center p-3">
-                        <div class="small text-muted">Monthly EMI</div>
-                        <div class="h4 text-primary fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.emi) }}</div>
+                    <div class="cv-metric-box cv-metric-primary">
+                        <div class="cv-metric-label">Monthly EMI</div>
+                        <div class="cv-metric-value">{{ summary.emi|inr }}</div>
                     </div>
                 </div>
                 <div class="col-sm-4">
-                    <div class="card card-shadow text-center p-3">
-                        <div class="small text-muted">Total Interest</div>
-                        <div class="h4 fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.total_interest) }}</div>
+                    <div class="cv-metric-box">
+                        <div class="cv-metric-label">Total Interest</div>
+                        <div class="cv-metric-value">{{ summary.total_interest|inr }}</div>
                     </div>
                 </div>
                 <div class="col-sm-4">
-                    <div class="card card-shadow text-center p-3">
-                        <div class="small text-muted">Total Payment</div>
-                        <div class="h4 fw-bold mb-0">&#8377;{{ "{:,.2f}".format(summary.total_payment) }}</div>
+                    <div class="cv-metric-box">
+                        <div class="cv-metric-label">Total Payable</div>
+                        <div class="cv-metric-value">{{ summary.total_payment|inr }}</div>
                     </div>
                 </div>
             </div>
 
-            <div class="card card-shadow">
-                <div class="card-header bg-white fw-semibold">
-                    Amortization Schedule ({{ summary.tenure_months }} months @ {{ summary.annual_rate }}% p.a.)
+            <div class="cv-card">
+                <div class="cv-card-header d-flex justify-content-between align-items-center">
+                    <span>Amortization Schedule</span>
+                    <span class="small text-muted cv-num">{{ summary.tenure_months }} months at {{ "%.2f"|format(summary.annual_rate) }}% p.a.</span>
                 </div>
-                <div class="card-body p-0">
-                    {{ emi_schedule_table(summary.schedule) }}
-                </div>
+                {{ emi_schedule_table(summary.schedule) }}
             </div>
         {% else %}
-            <div class="card card-shadow p-4 text-center text-muted">
-                Enter valid loan inputs on the left to generate your repayment schedule.
+            <div class="cv-card">
+                <div class="cv-card-body text-center py-5 text-muted">
+                    Enter valid loan parameters on the left to generate the repayment schedule.
+                </div>
             </div>
         {% endif %}
     </div>

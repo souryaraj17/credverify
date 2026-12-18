@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "macros.html" import flash_messages %}
+
+{% block body_class %}cv-customer-portal{% endblock %}
+
+{% block shell %}
+<main id="main-content" class="cv-main container-lg py-4">
+    {% block breadcrumbs %}{% endblock %}
+    {{ flash_messages(flashes) }}
+    {% block content %}{% endblock %}
+</main>
+{% endblock %}

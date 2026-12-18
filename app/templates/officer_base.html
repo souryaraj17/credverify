@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "macros.html" import flash_messages %}
+
+{% block body_class %}cv-officer-portal{% endblock %}
+{% block nav_container_class %}container-fluid px-3 px-lg-4{% endblock %}
+{% block footer_container_class %}container-fluid px-3 px-lg-4{% endblock %}
+
+{% block shell %}
+<div class="cv-officer-shell">
+    <aside class="cv-sidebar" aria-label="Portal sections">
+        <div class="cv-sidebar-heading">
+            {% if current_user and current_user.role == "admin" %}
+                System Administration
+            {% else %}
+                Underwriting Desk
+            {% endif %}
+        </div>
+        <nav class="nav flex-column cv-sidebar-nav">
+            {% if current_user and current_user.role == "officer" %}
+                <a class="nav-link {% if current_path.startswith('/officer/applications') %}active{% endif %}"
+                   href="/officer/applications">
+                    <i class="bi bi-list-check" aria-hidden="true"></i>
+                    <span>Review Queue</span>
+                </a>
+                <a class="nav-link {% if current_path == '/officer/audit' %}active{% endif %}"
+                   href="/officer/audit">
+                    <i class="bi bi-journal-text" aria-hidden="true"></i>
+                    <span>Audit Log</span>
+                </a>
+                <a class="nav-link {% if current_path == '/emi-calculator' %}active{% endif %}"
+                   href="/emi-calculator">
+                    <i class="bi bi-calculator" aria-hidden="true"></i>
+                    <span>EMI Calculator</span>
+                </a>
+            {% elif current_user and current_user.role == "admin" %}
+                <a class="nav-link {% if current_path.startswith('/admin/integrity') %}active{% endif %}"
+                   href="/admin/integrity">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i>
+                    <span>Audit Integrity</span>
+                </a>
+                <a class="nav-link {% if current_path == '/emi-calculator' %}active{% endif %}"
+                   href="/emi-calculator">
+                    <i class="bi bi-calculator" aria-hidden="true"></i>
+                    <span>EMI Calculator</span>
+                </a>
+            {% endif %}
+        </nav>
+    </aside>
+
+    <main id="main-content" class="cv-officer-content">
+        <div class="container-xxl px-0">
+            {% block breadcrumbs %}{% endblock %}
+            {{ flash_messages(flashes) }}
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+</div>
+{% endblock %}

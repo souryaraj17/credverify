@@ -1,162 +1,177 @@
-{% extends "base.html" %}
-{% block title %}Apply for a Loan - {{ app_name }}{% endblock %}
+{% extends "customer_base.html" %}
+{% from "macros.html" import breadcrumb_nav, form_input, form_select, form_file %}
+{% block title %}New Loan Application &mdash; {{ app_name }}{% endblock %}
+
+{% block breadcrumbs %}
+{{ breadcrumb_nav([("Home", "/"), ("My Applications", "/dashboard"), ("New Loan Application", "")]) }}
+{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
+<div class="cv-page-header d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+    <div>
+        <h1 class="cv-page-title">Loan Application Form</h1>
+        <p class="cv-page-subtitle">
+            Complete all required fields (<span class="cv-required">*</span>) and attach supporting verification documents.
+        </p>
+    </div>
+    <a href="/dashboard" class="btn btn-outline-secondary btn-sm">Back to My Applications</a>
+</div>
+
+<div class="row g-4">
     <div class="col-lg-8">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h1 class="h3 mb-0">Loan Application Form</h1>
-            <a href="/dashboard" class="btn btn-outline-secondary btn-sm">Back to Dashboard</a>
-        </div>
-
-        <div class="card card-shadow">
-            <div class="card-body p-4">
-                <p class="text-muted small mb-4">
-                    Standard base annual interest rate: <strong>{{ default_annual_rate }}%</strong> p.a.
-                    Allowed documents: JPG, JPEG, PNG, PDF (max 5 MB each).
-                </p>
-
+        <div class="cv-card">
+            <div class="cv-card-header">Applicant &amp; Loan Particulars</div>
+            <div class="cv-card-body p-4">
                 <form method="post" action="/apply" enctype="multipart/form-data" novalidate>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="loan_purpose" class="form-label">Loan Purpose</label>
-                            <select class="form-select {% if errors.loan_purpose %}is-invalid{% endif %}"
-                                    id="loan_purpose" name="loan_purpose" required>
-                                <option value="">Select purpose...</option>
-                                {% for p in purposes %}
-                                    <option value="{{ p }}" {% if form_data.get('loan_purpose') == p %}selected{% endif %}>
-                                        {{ p }}
-                                    </option>
-                                {% endfor %}
-                            </select>
-                            {% if errors.loan_purpose %}
-                                <div class="invalid-feedback">{{ errors.loan_purpose }}</div>
-                            {% endif %}
+                            {{ form_select(
+                                name='loan_purpose',
+                                label='Loan Purpose',
+                                options=purposes,
+                                selected=form_data.get('loan_purpose', ''),
+                                placeholder='Select purpose',
+                                required=True,
+                                error=errors.get('loan_purpose', '')
+                            ) }}
                         </div>
 
                         <div class="col-md-6">
-                            <label for="amount_requested" class="form-label">Amount Requested (&#8377;)</label>
-                            <input type="number" step="0.01" min="1"
-                                   class="form-control {% if errors.amount_requested %}is-invalid{% endif %}"
-                                   id="amount_requested" name="amount_requested" required
-                                   value="{{ form_data.get('amount_requested', '') }}">
-                            {% if errors.amount_requested %}
-                                <div class="invalid-feedback">{{ errors.amount_requested }}</div>
-                            {% endif %}
+                            {{ form_input(
+                                name='amount_requested',
+                                label='Requested Loan Amount (INR)',
+                                value=form_data.get('amount_requested', ''),
+                                input_type='number',
+                                required=True,
+                                step='0.01',
+                                min_val='1',
+                                error=errors.get('amount_requested', ''),
+                                help_text='Enter principal amount in Indian Rupees.'
+                            ) }}
                         </div>
 
                         <div class="col-md-6">
-                            <label for="tenure_months" class="form-label">Tenure (Months)</label>
-                            <select class="form-select {% if errors.tenure_months %}is-invalid{% endif %}"
-                                    id="tenure_months" name="tenure_months" required>
-                                <option value="">Select tenure...</option>
-                                {% for t in tenures %}
-                                    <option value="{{ t }}" {% if form_data.get('tenure_months')|string == t|string %}selected{% endif %}>
-                                        {{ t }} months
-                                    </option>
-                                {% endfor %}
-                            </select>
-                            {% if errors.tenure_months %}
-                                <div class="invalid-feedback">{{ errors.tenure_months }}</div>
-                            {% endif %}
+                            {{ form_select(
+                                name='tenure_months',
+                                label='Repayment Tenure (Months)',
+                                options=tenures,
+                                selected=form_data.get('tenure_months', ''),
+                                placeholder='Select tenure',
+                                required=True,
+                                error=errors.get('tenure_months', ''),
+                                suffix=' months'
+                            ) }}
                         </div>
 
                         <div class="col-md-6">
-                            <label for="monthly_income" class="form-label">Monthly Income (&#8377;)</label>
-                            <input type="number" step="0.01" min="1"
-                                   class="form-control {% if errors.monthly_income %}is-invalid{% endif %}"
-                                   id="monthly_income" name="monthly_income" required
-                                   value="{{ form_data.get('monthly_income', '') }}">
-                            {% if errors.monthly_income %}
-                                <div class="invalid-feedback">{{ errors.monthly_income }}</div>
-                            {% endif %}
+                            {{ form_input(
+                                name='monthly_income',
+                                label='Declared Monthly Income (INR)',
+                                value=form_data.get('monthly_income', ''),
+                                input_type='number',
+                                required=True,
+                                step='0.01',
+                                min_val='1',
+                                error=errors.get('monthly_income', ''),
+                                help_text='Net monthly income as shown on your salary slip.'
+                            ) }}
                         </div>
 
                         <div class="col-md-4">
-                            <label for="employment_type" class="form-label">Employment Type</label>
-                            <select class="form-select {% if errors.employment_type %}is-invalid{% endif %}"
-                                    id="employment_type" name="employment_type" required>
-                                <option value="">Select type...</option>
-                                {% for emp in employment_types %}
-                                    <option value="{{ emp }}" {% if form_data.get('employment_type') == emp %}selected{% endif %}>
-                                        {{ emp }}
-                                    </option>
-                                {% endfor %}
-                            </select>
-                            {% if errors.employment_type %}
-                                <div class="invalid-feedback">{{ errors.employment_type }}</div>
-                            {% endif %}
+                            {{ form_select(
+                                name='employment_type',
+                                label='Employment Type',
+                                options=employment_types,
+                                selected=form_data.get('employment_type', ''),
+                                placeholder='Select type',
+                                required=True,
+                                error=errors.get('employment_type', '')
+                            ) }}
                         </div>
 
                         <div class="col-md-4">
-                            <label for="years_employed" class="form-label">Years Employed</label>
-                            <input type="number" step="0.5" min="0" max="60"
-                                   class="form-control {% if errors.years_employed %}is-invalid{% endif %}"
-                                   id="years_employed" name="years_employed" required
-                                   value="{{ form_data.get('years_employed', '') }}">
-                            {% if errors.years_employed %}
-                                <div class="invalid-feedback">{{ errors.years_employed }}</div>
-                            {% endif %}
+                            {{ form_input(
+                                name='years_employed',
+                                label='Years Employed',
+                                value=form_data.get('years_employed', ''),
+                                input_type='number',
+                                required=True,
+                                step='0.5',
+                                min_val='0',
+                                max_val='60',
+                                error=errors.get('years_employed', '')
+                            ) }}
                         </div>
 
                         <div class="col-md-4">
-                            <label for="age" class="form-label">Applicant Age</label>
-                            <input type="number" min="18" max="75"
-                                   class="form-control {% if errors.age %}is-invalid{% endif %}"
-                                   id="age" name="age" required
-                                   value="{{ form_data.get('age', '') }}">
-                            {% if errors.age %}
-                                <div class="invalid-feedback">{{ errors.age }}</div>
-                            {% endif %}
-                        </div>
-
-                        <hr class="my-4">
-                        <h5 class="mb-1">Supporting Documents</h5>
-
-                        <div class="col-md-6">
-                            <label for="salary_slip" class="form-label">
-                                Salary Slip <span class="text-danger">*</span>
-                            </label>
-                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
-                                   class="form-control {% if errors.salary_slip %}is-invalid{% endif %}"
-                                   id="salary_slip" name="salary_slip" required>
-                            {% if errors.salary_slip %}
-                                <div class="invalid-feedback">{{ errors.salary_slip }}</div>
-                            {% endif %}
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="id_proof" class="form-label">
-                                ID Proof <span class="text-danger">*</span>
-                            </label>
-                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
-                                   class="form-control {% if errors.id_proof %}is-invalid{% endif %}"
-                                   id="id_proof" name="id_proof" required>
-                            {% if errors.id_proof %}
-                                <div class="invalid-feedback">{{ errors.id_proof }}</div>
-                            {% endif %}
-                        </div>
-
-                        <div class="col-12">
-                            <label for="bank_statement" class="form-label">
-                                Bank Statement <span class="text-muted">(Optional)</span>
-                            </label>
-                            <input type="file" accept=".jpg,.jpeg,.png,.pdf"
-                                   class="form-control {% if errors.bank_statement %}is-invalid{% endif %}"
-                                   id="bank_statement" name="bank_statement">
-                            {% if errors.bank_statement %}
-                                <div class="invalid-feedback">{{ errors.bank_statement }}</div>
-                            {% endif %}
+                            {{ form_input(
+                                name='age',
+                                label='Applicant Age (Years)',
+                                value=form_data.get('age', ''),
+                                input_type='number',
+                                required=True,
+                                min_val='18',
+                                max_val='75',
+                                error=errors.get('age', '')
+                            ) }}
                         </div>
                     </div>
 
-                    <div class="mt-4 d-flex gap-2">
+                    <hr class="my-4">
+                    <h2 class="h6 fw-semibold mb-3">Supporting Documents</h2>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            {{ form_file(
+                                name='salary_slip',
+                                label='Salary Slip',
+                                required=True,
+                                error=errors.get('salary_slip', ''),
+                                help_text='JPG, PNG, or PDF (max ' ~ max_upload_mb ~ ' MB).'
+                            ) }}
+                        </div>
+
+                        <div class="col-md-6">
+                            {{ form_file(
+                                name='id_proof',
+                                label='Identity Proof',
+                                required=True,
+                                error=errors.get('id_proof', ''),
+                                help_text='JPG, PNG, or PDF (max ' ~ max_upload_mb ~ ' MB).'
+                            ) }}
+                        </div>
+
+                        <div class="col-12">
+                            {{ form_file(
+                                name='bank_statement',
+                                label='Bank Statement',
+                                required=False,
+                                error=errors.get('bank_statement', ''),
+                                help_text='Recent statement for additional income verification (max ' ~ max_upload_mb ~ ' MB).'
+                            ) }}
+                        </div>
+                    </div>
+
+                    <div class="mt-4 pt-3 border-top d-flex gap-2">
                         <button type="submit" class="btn btn-primary px-4">Submit Application</button>
                         <a href="/dashboard" class="btn btn-outline-secondary">Cancel</a>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="cv-card">
+            <div class="cv-card-header">Submission Guidelines</div>
+            <div class="cv-card-body small text-muted">
+                <ul class="mb-0 ps-3">
+                    <li class="mb-2">Standard base annual rate is <strong class="text-dark cv-num">{{ "%.2f"|format(default_annual_rate) }}% p.a.</strong> Final rate is determined after credit risk and tenure evaluation.</li>
+                    <li class="mb-2">Uploaded documents undergo automated metadata, visual integrity, and OCR verification.</li>
+                    <li class="mb-0">Ensure declared monthly income matches your attached salary slip to avoid manual verification delays.</li>
+                </ul>
             </div>
         </div>
     </div>

@@ -1,66 +1,113 @@
-{% extends "base.html" %}
-{% block title %}{{ app_name }} - Loan Processing &amp; Risk Verification{% endblock %}
+{% extends "customer_base.html" %}
+{% block title %}{{ app_name }} &mdash; Retail Loan Processing Portal{% endblock %}
 
 {% block content %}
-<div class="row align-items-center py-5">
-    <div class="col-lg-8 mx-auto text-center">
-        <span class="badge bg-primary-subtle text-primary mb-3 px-3 py-2">
-            AI-Assisted Loan Processing &amp; Risk Verification
-        </span>
-        <h1 class="display-5 fw-bold mb-3">{{ app_name }}</h1>
-        <p class="lead text-muted mb-4">
-            A unified platform for submitting loan applications, uploading supporting documents,
-            tracking status updates with automated EMI repayment schedules, and enabling officers
-            to review and decide requests with full audit transparency.
-        </p>
-        <div class="d-flex flex-wrap justify-content-center gap-3">
-            {% if current_user %}
-                {% if current_user.role == "officer" %}
-                    <a href="/officer/applications" class="btn btn-primary btn-lg">Open Officer Queue</a>
-                {% else %}
-                    <a href="/dashboard" class="btn btn-primary btn-lg">Go to My Dashboard</a>
-                    <a href="/apply" class="btn btn-outline-primary btn-lg">Apply for a Loan</a>
-                {% endif %}
-            {% else %}
-                <a href="/login" class="btn btn-primary btn-lg px-4">Login</a>
-                <a href="/register" class="btn btn-outline-primary btn-lg px-4">Register</a>
-            {% endif %}
-            <a href="/emi-calculator" class="btn btn-outline-secondary btn-lg px-4">EMI Calculator</a>
-        </div>
-    </div>
+<div class="cv-page-header">
+    <h1 class="cv-page-title">{{ app_name }} Loan Processing Portal</h1>
+    <p class="cv-page-subtitle">
+        Online loan origination, document verification, credit underwriting, and repayment schedule services.
+    </p>
 </div>
 
-<div class="row g-4 mt-2">
-    <div class="col-md-4">
-        <div class="card card-shadow h-100">
-            <div class="card-body">
-                <h5 class="card-title">Online Loan Applications</h5>
-                <p class="card-text text-muted">
-                    Submit structured loan requests with salary slips, ID proofs, and bank statements
-                    validated safely at upload time.
-                </p>
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="cv-card mb-4">
+            <div class="cv-card-header">Portal Access</div>
+            <div class="cv-card-body">
+                {% if current_user %}
+                    <p class="mb-3">
+                        Signed in as <strong>{{ current_user.full_name }}</strong>
+                        ({{ ui.role_labels.get(current_user.role, current_user.role|title) }}).
+                    </p>
+                    <div class="d-flex flex-wrap gap-2">
+                        {% if current_user.role == "officer" %}
+                            <a href="/officer/applications" class="btn btn-primary">
+                                <i class="bi bi-list-check me-1" aria-hidden="true"></i>Open Review Queue
+                            </a>
+                            <a href="/officer/audit" class="btn btn-outline-secondary">Audit Log</a>
+                        {% elif current_user.role == "admin" %}
+                            <a href="/admin/integrity" class="btn btn-primary">
+                                <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Open Audit Integrity Console
+                            </a>
+                        {% else %}
+                            <a href="/dashboard" class="btn btn-primary">
+                                <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>My Applications
+                            </a>
+                            <a href="/apply" class="btn btn-outline-primary">New Loan Application</a>
+                        {% endif %}
+                        <a href="/emi-calculator" class="btn btn-outline-secondary">EMI Calculator</a>
+                    </div>
+                {% else %}
+                    <p class="text-muted mb-3">
+                        Applicants may register to submit a new loan request and track status updates.
+                        Loan officers and system administrators should sign in with their assigned institutional credentials.
+                    </p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="/login" class="btn btn-primary">
+                            <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>Sign In
+                        </a>
+                        <a href="/register" class="btn btn-outline-primary">Applicant Registration</a>
+                        <a href="/emi-calculator" class="btn btn-outline-secondary">Public EMI Calculator</a>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="cv-card">
+            <div class="cv-card-header">Available Services</div>
+            <div class="table-responsive">
+                <table class="table table-bordered cv-table mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Service</th>
+                            <th scope="col">Description</th>
+                            <th scope="col">Access</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="fw-medium">Loan Application Submission</td>
+                            <td class="text-muted">Submit loan requests with salary slip, identity proof, and optional bank statement.</td>
+                            <td>Registered Applicants</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-medium">EMI &amp; Amortization Calculator</td>
+                            <td class="text-muted">Compute monthly installments, total interest, and month-by-month repayment schedules.</td>
+                            <td><a href="/emi-calculator">Open Calculator</a></td>
+                        </tr>
+                        <tr>
+                            <td class="fw-medium">Application Status Tracking</td>
+                            <td class="text-muted">Review underwriting progress, applicable interest rate breakdown, and decision reasons.</td>
+                            <td>Registered Applicants</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-medium">Underwriting &amp; Audit Desk</td>
+                            <td class="text-muted">SLA-prioritised review queue, document verification, credit risk review, and audit trail.</td>
+                            <td>Loan Officers &amp; Admins</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
-    <div class="col-md-4">
-        <div class="card card-shadow h-100">
-            <div class="card-body">
-                <h5 class="card-title">Transparent EMI Schedules</h5>
-                <p class="card-text text-muted">
-                    Automatic month-by-month principal and interest breakdown with exact final-installment
-                    balance settlement.
-                </p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="card card-shadow h-100">
-            <div class="card-body">
-                <h5 class="card-title">Officer Review &amp; Audit Trail</h5>
-                <p class="card-text text-muted">
-                    Enforced status workflow, mandatory decision reasoning, and an immutable audit log
-                    ready for ML risk, tamper, and SLA queue plugins.
-                </p>
+
+    <div class="col-lg-4">
+        <div class="cv-card">
+            <div class="cv-card-header">Application Requirements</div>
+            <div class="cv-card-body">
+                <dl class="cv-dl mb-0">
+                    <dt>Mandatory Documents</dt>
+                    <dd>Latest salary slip and valid government-issued identity proof.</dd>
+
+                    <dt>Optional Documents</dt>
+                    <dd>Recent bank account statement for income corroboration.</dd>
+
+                    <dt>Accepted File Formats</dt>
+                    <dd>JPG, JPEG, PNG, or PDF (maximum {{ max_upload_mb }} MB per file).</dd>
+
+                    <dt>Standard Base Rate</dt>
+                    <dd class="cv-num mb-0">{{ "%.2f"|format(default_annual_rate) }}% p.a. (subject to risk and tenure assessment).</dd>
+                </dl>
             </div>
         </div>
     </div>

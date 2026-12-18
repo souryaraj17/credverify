@@ -1,68 +1,46 @@
-{% extends "base.html" %}
-{% from "macros.html" import status_badge, sla_badge, risk_band_badge, anomaly_severity_badge, tamper_badge, emi_schedule_table %}
-{% block title %}Application #{{ application.id }} - {{ app_name }}{% endblock %}
+{% extends "customer_base.html" %}
+{% from "macros.html" import breadcrumb_nav, status_badge, sla_badge, risk_band_badge, tamper_badge, status_timeline, emi_schedule_table %}
+{% block title %}Application #{{ application.id }} &mdash; {{ app_name }}{% endblock %}
+
+{% block breadcrumbs %}
+{{ breadcrumb_nav([("Home", "/"), ("My Applications", "/dashboard"), ("Application #" ~ application.id, "")]) }}
+{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 gap-2">
+{% set effective_rate = (rate_breakdown.final_annual_rate if rate_breakdown and rate_breakdown.final_annual_rate is defined else (application.interest_rate or default_annual_rate)) %}
+
+<div class="cv-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
     <div>
-        <h1 class="h3 mb-1">Application #{{ application.id }} {{ status_badge(application.status) }}</h1>
-        <p class="text-muted mb-0">Submitted on {{ application.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</p>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <h1 class="cv-page-title mb-0">Application Reference No. #{{ application.id }}</h1>
+            {{ status_badge(application.status, ui) }}
+        </div>
+        <p class="cv-page-subtitle">
+            {{ application.loan_purpose }} Loan &middot; Submitted on {{ application.created_at.strftime("%d %b %Y, %H:%M UTC") }}
+        </p>
     </div>
     <a href="/dashboard" class="btn btn-outline-secondary btn-sm">Back to My Applications</a>
 </div>
 
-<div class="card card-shadow mb-4">
-    <div class="card-header bg-white fw-semibold">Status Timeline</div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-4">
-                <div class="timeline-step {% if application.status == 'submitted' %}active{% else %}completed{% endif %}">
-                    <div class="fw-semibold">1. Submitted</div>
-                    <div class="small text-muted">Application &amp; documents received</div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="timeline-step {% if application.status == 'under_review' %}active{% elif application.status in ['approved', 'rejected'] %}completed{% endif %}">
-                    <div class="fw-semibold">2. Under Review</div>
-                    <div class="small text-muted">Officer verifying details, AI risk &amp; documents</div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="timeline-step {% if application.status == 'approved' %}completed{% elif application.status == 'rejected' %}rejected{% endif %}">
-                    <div class="fw-semibold">
-                        3. {% if application.status == 'approved' %}Approved{% elif application.status == 'rejected' %}Rejected{% else %}Final Decision{% endif %}
-                    </div>
-                    <div class="small text-muted">
-                        {% if application.decision_reason %}
-                            {{ application.decision_reason }}
-                        {% else %}
-                            Awaiting officer decision
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
 {% if application.status == "rejected" %}
-<div class="card border-danger card-shadow mb-4">
-    <div class="card-header bg-danger text-white fw-semibold">
-        Explainable Decision &amp; Credit Risk Reason Report
+<div class="cv-card cv-card-danger mb-4">
+    <div class="cv-card-header">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+        Explainable Decision &amp; Credit Evaluation Report
     </div>
-    <div class="card-body">
+    <div class="cv-card-body">
         <p class="mb-2">
             <strong>Officer Decision Reason:</strong>
-            {{ application.decision_reason or "Rejected following officer review." }}
+            {{ application.decision_reason or "Declined following underwriting review." }}
         </p>
         {% if shap_drivers %}
-            <hr>
-            <div class="fw-semibold mb-2">Key Factors Identified During Credit Evaluation (SHAP Explainability):</div>
-            <ul class="mb-2">
+            <hr class="my-3">
+            <div class="fw-semibold small mb-2">Key Factors Identified During Credit Evaluation:</div>
+            <ul class="mb-2 small">
                 {% for drv in shap_drivers %}
                     {% if drv.direction == "increases_risk" or loop.index <= 3 %}
                     <li class="mb-1">
-                        <span class="{% if drv.direction == 'increases_risk' %}text-danger fw-semibold{% else %}text-success{% endif %}">
+                        <span class="{% if drv.direction == 'increases_risk' %}text-danger fw-medium{% else %}text-success{% endif %}">
                             {{ drv.summary }}
                         </span>
                     </li>
@@ -71,7 +49,7 @@
             </ul>
         {% endif %}
         {% if anomalies %}
-            <div class="fw-semibold mt-3 mb-1">Application Anomaly Checks Noted for Review:</div>
+            <div class="fw-semibold small mt-3 mb-1">Application Anomaly Checks Noted for Review:</div>
             <ul class="mb-0 small">
                 {% for item in anomalies %}
                     <li><strong>{{ item.title }}:</strong> {{ item.reason }}</li>
@@ -79,7 +57,7 @@
             </ul>
         {% endif %}
         {% if tamper_context and tamper_context.reasons %}
-            <div class="fw-semibold mt-3 mb-1">Document Verification Findings:</div>
+            <div class="fw-semibold small mt-3 mb-1">Document Verification Findings:</div>
             <ul class="mb-0 small">
                 {% for item in tamper_context.reasons %}
                     <li>{{ item }}</li>
@@ -90,157 +68,144 @@
 </div>
 {% endif %}
 
-{% set effective_rate = (rate_breakdown.final_annual_rate if rate_breakdown and rate_breakdown.final_annual_rate is defined else (application.interest_rate or default_annual_rate)) %}
-<div class="card card-shadow mb-4">
-    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span class="fw-semibold">Personalized Interest Rate Breakdown &amp; Repayment Summary</span>
-        {% if rate_breakdown and rate_breakdown.is_dynamic %}
-            <span>{{ risk_band_badge(rate_breakdown.risk_band) }}</span>
-        {% endif %}
-    </div>
-    <div class="card-body">
-        {% if rate_breakdown and rate_breakdown.is_dynamic %}
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
-                <div class="rate-pill">
-                    <span class="small text-muted">Base Rate</span>
-                    <span class="h5 mb-0">{{ "%.2f"|format(rate_breakdown.base_rate) }}%</span>
-                </div>
-                <span class="h5 text-muted mb-0 px-1">+</span>
-                <div class="rate-pill">
-                    <span class="small text-muted">Risk Premium ({{ rate_breakdown.risk_band.replace('_', ' ')|title }})</span>
-                    <span class="h5 mb-0">+{{ "%.2f"|format(rate_breakdown.risk_premium) }}%</span>
-                </div>
-                <span class="h5 text-muted mb-0 px-1">+</span>
-                <div class="rate-pill">
-                    <span class="small text-muted">Tenure Adj. ({{ application.tenure_months }}m)</span>
-                    <span class="h5 mb-0">+{{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%</span>
-                </div>
-                <span class="h5 text-muted mb-0 px-1">=</span>
-                <div class="rate-pill rate-pill-final">
-                    <span class="small text-primary fw-semibold">Your Final Rate</span>
-                    <span class="h4 mb-0 text-primary fw-bold">{{ "%.2f"|format(effective_rate) }}% <small class="fs-6 fw-normal">p.a.</small></span>
-                </div>
-            </div>
-        {% else %}
-            <p class="mb-3">
-                Applicable Annual Rate: <strong>{{ "%.2f"|format(effective_rate) }}% p.a.</strong>
-            </p>
-        {% endif %}
-
-        <div class="row g-3 mb-3">
-            <div class="col-md-4">
-                <div class="p-3 rounded border bg-light h-100">
-                    <div class="small text-muted">Monthly EMI</div>
-                    <div class="h4 text-primary fw-bold mb-0">
-                        {% if application.emi is not none %}
-                            &#8377;{{ "{:,.2f}".format(application.emi) }}
-                        {% else %}
-                            &mdash;
-                        {% endif %}
-                    </div>
-                    <div class="small text-muted">{{ application.tenure_months }} monthly installments</div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="p-3 rounded border bg-light h-100">
-                    <div class="small text-muted">Total Interest</div>
-                    <div class="h4 fw-semibold mb-0">&#8377;{{ "{:,.2f}".format(total_interest) }}</div>
-                    <div class="small text-muted">Over full loan tenure</div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="p-3 rounded border bg-light h-100">
-                    <div class="small text-muted">Total Payable</div>
-                    <div class="h4 fw-semibold mb-0">&#8377;{{ "{:,.2f}".format(total_payment) }}</div>
-                    <div class="small text-muted">Principal + interest</div>
-                </div>
+<div class="row g-4 mb-4">
+    <div class="col-lg-5">
+        <div class="cv-card h-100">
+            <div class="cv-card-header">Application Status Timeline</div>
+            <div class="cv-card-body">
+                {{ status_timeline(application) }}
             </div>
         </div>
+    </div>
 
-        {% if total_payment > 0 %}
-            {% set principal_pct = (application.amount_requested / total_payment * 100.0) %}
-            {% set interest_pct = 100.0 - principal_pct %}
-            <div class="mb-2">
-                <div class="d-flex justify-content-between small text-muted mb-1">
-                    <span>Principal: &#8377;{{ "{:,.0f}".format(application.amount_requested) }} ({{ "%.1f"|format(principal_pct) }}%)</span>
-                    <span>Interest: &#8377;{{ "{:,.0f}".format(total_interest) }} ({{ "%.1f"|format(interest_pct) }}%)</span>
-                </div>
-                <div class="split-progress">
-                    <div style="width: {{ '%.2f'|format(principal_pct) }}%; background-color: #0d6efd;"></div>
-                    <div style="width: {{ '%.2f'|format(interest_pct) }}%; background-color: #f59e0b;"></div>
-                </div>
+    <div class="col-lg-7">
+        <div class="cv-card h-100">
+            <div class="cv-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>Applicable Interest Rate &amp; Repayment Summary</span>
+                {% if rate_breakdown and rate_breakdown.is_dynamic %}
+                    {{ risk_band_badge(rate_breakdown.risk_band, ui) }}
+                {% endif %}
             </div>
-        {% endif %}
+            <div class="cv-card-body">
+                {% if rate_breakdown and rate_breakdown.is_dynamic %}
+                    <div class="cv-rate-strip mb-4">
+                        <div class="cv-rate-cell">
+                            <div class="cv-subnote">Base Rate</div>
+                            <div class="fw-semibold cv-num">{{ "%.2f"|format(rate_breakdown.base_rate) }}%</div>
+                        </div>
+                        <span class="cv-rate-op" aria-hidden="true">+</span>
+                        <div class="cv-rate-cell">
+                            <div class="cv-subnote">Risk Premium ({{ rate_breakdown.risk_band.replace('_', ' ')|title }})</div>
+                            <div class="fw-semibold cv-num">+{{ "%.2f"|format(rate_breakdown.risk_premium) }}%</div>
+                        </div>
+                        <span class="cv-rate-op" aria-hidden="true">+</span>
+                        <div class="cv-rate-cell">
+                            <div class="cv-subnote">Tenure Adj. ({{ application.tenure_months }}m)</div>
+                            <div class="fw-semibold cv-num">+{{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%</div>
+                        </div>
+                        <span class="cv-rate-op" aria-hidden="true">=</span>
+                        <div class="cv-rate-cell cv-rate-cell-final">
+                            <div class="cv-subnote fw-semibold">Final Rate (p.a.)</div>
+                            <div class="fw-bold cv-num">{{ "%.2f"|format(effective_rate) }}%</div>
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="small mb-3">
+                        Applicable Annual Rate: <strong class="cv-num">{{ "%.2f"|format(effective_rate) }}% p.a.</strong>
+                    </p>
+                {% endif %}
 
-        {% if shap_drivers %}
-            <div class="mt-3 pt-3 border-top">
-                <div class="small fw-semibold text-muted mb-2">Key Factors Shaping Your Personalized Rate:</div>
-                <div class="d-flex flex-wrap gap-2">
-                    {% for drv in shap_drivers[:4] %}
-                        <span class="badge {% if drv.direction == 'reduces_risk' %}bg-success-subtle text-success border border-success-subtle{% else %}bg-warning-subtle text-dark border border-warning-subtle{% endif %} fw-normal py-2 px-2">
-                            {{ drv.summary }}
-                        </span>
-                    {% endfor %}
+                <div class="row g-3 mb-3">
+                    <div class="col-sm-4">
+                        <div class="cv-metric-box cv-metric-primary">
+                            <div class="cv-metric-label">Monthly EMI</div>
+                            <div class="cv-metric-value">
+                                {% if application.emi is not none %}{{ application.emi|inr }}{% else %}&mdash;{% endif %}
+                            </div>
+                            <div class="cv-metric-note cv-num">{{ application.tenure_months }} installments</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="cv-metric-box">
+                            <div class="cv-metric-label">Total Interest</div>
+                            <div class="cv-metric-value">{{ total_interest|inr }}</div>
+                            <div class="cv-metric-note">Full loan tenure</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="cv-metric-box">
+                            <div class="cv-metric-label">Total Payable</div>
+                            <div class="cv-metric-value">{{ total_payment|inr }}</div>
+                            <div class="cv-metric-note">Principal and interest</div>
+                        </div>
+                    </div>
                 </div>
+
+                {% if total_payment > 0 %}
+                    {% set principal_pct = (application.amount_requested / total_payment * 100.0) %}
+                    {% set interest_pct = 100.0 - principal_pct %}
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small text-muted mb-1 cv-num">
+                            <span>Principal: {{ application.amount_requested|inr(0) }} ({{ "%.1f"|format(principal_pct) }}%)</span>
+                            <span>Interest: {{ total_interest|inr(0) }} ({{ "%.1f"|format(interest_pct) }}%)</span>
+                        </div>
+                        <div class="cv-split-bar" role="img" aria-label="Principal and interest share">
+                            <div class="cv-split-principal" data-bar-width="{{ '%.2f'|format(principal_pct) }}"></div>
+                            <div class="cv-split-interest" data-bar-width="{{ '%.2f'|format(interest_pct) }}"></div>
+                        </div>
+                    </div>
+                {% endif %}
+
+                {% if shap_drivers %}
+                    <div class="mt-3 pt-3 border-top">
+                        <div class="small fw-semibold text-muted mb-2">Factors Contributing to Rate Assessment:</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for drv in shap_drivers[:4] %}
+                                <span class="cv-badge {% if drv.direction == 'reduces_risk' %}cv-badge-approved{% else %}cv-badge-review{% endif %}">
+                                    {{ drv.summary }}
+                                </span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endif %}
             </div>
-        {% endif %}
+        </div>
     </div>
 </div>
 
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
-        <div class="card card-shadow h-100">
-            <div class="card-header bg-white fw-semibold">Loan &amp; Applicant Details</div>
-            <div class="card-body">
-                <dl class="row mb-0">
-                    <dt class="col-sm-5 text-muted">Loan Purpose</dt>
+        <div class="cv-card h-100">
+            <div class="cv-card-header">Loan &amp; Applicant Particulars</div>
+            <div class="cv-card-body">
+                <dl class="row cv-dl mb-0">
+                    <dt class="col-sm-5">Loan Purpose</dt>
                     <dd class="col-sm-7">{{ application.loan_purpose }}</dd>
 
-                    <dt class="col-sm-5 text-muted">Amount Requested</dt>
-                    <dd class="col-sm-7 fw-semibold">&#8377;{{ "{:,.2f}".format(application.amount_requested) }}</dd>
+                    <dt class="col-sm-5">Requested Amount</dt>
+                    <dd class="col-sm-7 fw-semibold cv-num">{{ application.amount_requested|inr }}</dd>
 
-                    <dt class="col-sm-5 text-muted">Tenure</dt>
-                    <dd class="col-sm-7">{{ application.tenure_months }} months</dd>
+                    <dt class="col-sm-5">Tenure (Months)</dt>
+                    <dd class="col-sm-7 cv-num">{{ application.tenure_months }} months</dd>
 
-                    <dt class="col-sm-5 text-muted">Interest Rate</dt>
-                    <dd class="col-sm-7">
-                        {{ "%.2f"|format(effective_rate) }}% p.a.
-                        {% if rate_breakdown and rate_breakdown.is_dynamic %}
-                            <div class="small text-muted">
-                                Base {{ "%.2f"|format(rate_breakdown.base_rate) }}% + Risk ({{ rate_breakdown.risk_band }}) {{ "%.2f"|format(rate_breakdown.risk_premium) }}% + Tenure {{ "%.2f"|format(rate_breakdown.tenure_adjustment) }}%
-                            </div>
-                        {% endif %}
-                    </dd>
+                    <dt class="col-sm-5">Declared Monthly Income</dt>
+                    <dd class="col-sm-7 cv-num">{{ application.monthly_income|inr }}</dd>
 
-                    <dt class="col-sm-5 text-muted">Estimated Monthly EMI</dt>
-                    <dd class="col-sm-7 fw-semibold text-primary">
-                        {% if application.emi is not none %}
-                            &#8377;{{ "{:,.2f}".format(application.emi) }}
-                        {% else %}
-                            &mdash;
-                        {% endif %}
-                    </dd>
+                    <dt class="col-sm-5">Employment</dt>
+                    <dd class="col-sm-7">{{ application.employment_type }} ({{ application.years_employed }} years)</dd>
 
-                    <dt class="col-sm-5 text-muted">Monthly Income</dt>
-                    <dd class="col-sm-7">&#8377;{{ "{:,.2f}".format(application.monthly_income) }}</dd>
+                    <dt class="col-sm-5">Applicant Age</dt>
+                    <dd class="col-sm-7 cv-num">{{ application.age }} years</dd>
 
-                    <dt class="col-sm-5 text-muted">Employment</dt>
-                    <dd class="col-sm-7">{{ application.employment_type }} ({{ application.years_employed }} yrs)</dd>
-
-                    <dt class="col-sm-5 text-muted">Applicant Age</dt>
-                    <dd class="col-sm-7">{{ application.age }}</dd>
-
-                    <dt class="col-sm-5 text-muted">Document Verification</dt>
-                    <dd class="col-sm-7">
-                        {{ tamper_badge(application.tamper_score, application.tamper_status or '') }}
-                    </dd>
+                    <dt class="col-sm-5">Document Verification</dt>
+                    <dd class="col-sm-7">{{ tamper_badge(application.tamper_score, application.tamper_status or '') }}</dd>
 
                     {% if application.sla_deadline %}
-                    <dt class="col-sm-5 text-muted">Target Review By</dt>
-                    <dd class="col-sm-7">
-                        {{ application.sla_deadline.strftime("%Y-%m-%d %H:%M UTC") }}
-                        <span class="ms-1">{{ sla_badge(application.sla_status) }}</span>
-                        <div class="small text-muted">{{ sla_time_remaining }}</div>
+                    <dt class="col-sm-5">Target Review Date</dt>
+                    <dd class="col-sm-7 mb-0">
+                        <span class="cv-num">{{ application.sla_deadline.strftime("%d %b %Y, %H:%M UTC") }}</span>
+                        <span class="ms-1">{{ sla_badge(application.sla_status, ui) }}</span>
+                        <div class="cv-subnote">{{ sla_time_remaining }}</div>
                     </dd>
                     {% endif %}
                 </dl>
@@ -249,45 +214,56 @@
     </div>
 
     <div class="col-lg-6">
-        <div class="card card-shadow h-100">
-            <div class="card-header bg-white fw-semibold">Uploaded Documents</div>
-            <div class="card-body">
+        <div class="cv-card h-100">
+            <div class="cv-card-header">Supporting Documents</div>
+            <div class="cv-card-body">
                 {% if application.documents %}
-                    <ul class="list-group list-group-flush">
-                        {% for doc in application.documents %}
-                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                            <div>
-                                <div class="fw-semibold text-capitalize">{{ doc.doc_type.replace('_', ' ') }}</div>
-                                <div class="small text-muted">
-                                    {{ doc.original_filename }} ({{ "{:.1f}".format(doc.size_bytes / 1024) }} KB)
-                                </div>
-                            </div>
-                            <a href="/documents/{{ doc.id }}/download" class="btn btn-sm btn-outline-primary">
-                                Download
-                            </a>
-                        </li>
-                        {% endfor %}
-                    </ul>
+                    <div class="table-responsive">
+                        <table class="table table-bordered cv-table cv-table-dense mb-0">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Document Type</th>
+                                    <th scope="col">File Name</th>
+                                    <th scope="col" class="text-end">Size</th>
+                                    <th scope="col" class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for doc in application.documents %}
+                                <tr>
+                                    <td class="fw-medium text-capitalize">{{ doc.doc_type.replace('_', ' ') }}</td>
+                                    <td class="small text-muted">{{ doc.original_filename }}</td>
+                                    <td class="text-end small cv-num">{{ "{:.1f}".format(doc.size_bytes / 1024) }} KB</td>
+                                    <td class="text-end">
+                                        <a href="/documents/{{ doc.id }}/download" class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-download me-1" aria-hidden="true"></i>Download
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 {% else %}
-                    <p class="text-muted mb-0">No documents attached to this application.</p>
+                    <p class="text-muted small mb-0">No documents attached to this application.</p>
                 {% endif %}
             </div>
         </div>
     </div>
 </div>
 
-<div class="card card-shadow mb-4">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center">
-        <span class="fw-semibold">Interactive What-If EMI &amp; Prepayment Simulator</span>
-        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Preview Only &middot; Does Not Alter Application</span>
+<div class="cv-card mb-4" data-emi-simulator data-application-id="{{ application.id }}">
+    <div class="cv-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Interactive What-If EMI &amp; Prepayment Simulator</span>
+        <span class="cv-badge cv-badge-neutral">Preview Only &middot; Does Not Modify Application</span>
     </div>
-    <div class="card-body">
+    <div class="cv-card-body">
         <div class="row g-4 align-items-center">
             <div class="col-lg-7">
                 <div class="mb-3">
-                    <div class="d-flex justify-content-between">
-                        <label for="simAmount" class="form-label fw-semibold mb-1">Loan Amount</label>
-                        <span id="simAmountLabel" class="fw-bold text-primary">&#8377;{{ "{:,.0f}".format(application.amount_requested) }}</span>
+                    <div class="d-flex justify-content-between mb-1">
+                        <label for="simAmount" class="form-label mb-0">Loan Amount</label>
+                        <span id="simAmountLabel" class="fw-semibold cv-num">{{ application.amount_requested|inr(0) }}</span>
                     </div>
                     {% set max_sim_amount = [application.amount_requested * 2.5, 500000]|max %}
                     <input type="range" class="form-range" id="simAmount"
@@ -296,19 +272,19 @@
                 </div>
 
                 <div class="mb-3">
-                    <div class="d-flex justify-content-between">
-                        <label for="simTenure" class="form-label fw-semibold mb-1">Repayment Tenure</label>
-                        <span id="simTenureLabel" class="fw-bold text-primary">{{ application.tenure_months }} months</span>
+                    <div class="d-flex justify-content-between mb-1">
+                        <label for="simTenure" class="form-label mb-0">Repayment Tenure (Months)</label>
+                        <span id="simTenureLabel" class="fw-semibold cv-num">{{ application.tenure_months }} months</span>
                     </div>
                     <input type="range" class="form-range" id="simTenure"
                            min="12" max="96" step="6"
                            value="{{ application.tenure_months }}">
                 </div>
 
-                <div class="mb-0">
-                    <div class="d-flex justify-content-between">
-                        <label for="simPrepay" class="form-label fw-semibold mb-1">Optional Monthly Prepayment</label>
-                        <span id="simPrepayLabel" class="fw-bold text-success">&#8377;0 / mo</span>
+                <div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <label for="simPrepay" class="form-label mb-0">Optional Monthly Prepayment</label>
+                        <span id="simPrepayLabel" class="fw-semibold cv-num">{{ 0|inr(0) }} / month</span>
                     </div>
                     {% set max_prepay = [(application.emi or 10000) * 2, 25000]|max %}
                     <input type="range" class="form-range" id="simPrepay"
@@ -317,33 +293,33 @@
             </div>
 
             <div class="col-lg-5">
-                <div class="p-3 rounded border bg-light">
-                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                <div class="cv-metric-box">
+                    <div class="d-flex justify-content-between align-items-baseline pb-2 mb-2 border-bottom">
                         <span class="small text-muted">Simulated Annual Rate</span>
-                        <span id="simRateOut" class="fw-semibold">{{ "%.2f"|format(effective_rate) }}% p.a.</span>
+                        <span id="simRateOut" class="fw-semibold cv-num">{{ "%.2f"|format(effective_rate) }}% p.a.</span>
                     </div>
-                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                    <div class="d-flex justify-content-between align-items-baseline pb-2 mb-2 border-bottom">
                         <span class="small text-muted">Simulated Monthly EMI</span>
-                        <span id="simEmiOut" class="h4 text-primary fw-bold mb-0">&#8377;{{ "{:,.2f}".format(application.emi or 0) }}</span>
+                        <span id="simEmiOut" class="fs-5 fw-bold cv-num">{{ (application.emi or 0)|inr }}</span>
                     </div>
                     <div class="d-flex justify-content-between small mb-1">
                         <span class="text-muted">Total Interest</span>
-                        <span id="simInterestOut" class="fw-semibold">&#8377;{{ "{:,.2f}".format(total_interest) }}</span>
+                        <span id="simInterestOut" class="fw-medium cv-num">{{ total_interest|inr }}</span>
                     </div>
-                    <div class="d-flex justify-content-between small mb-1">
+                    <div class="d-flex justify-content-between small">
                         <span class="text-muted">Total Payable</span>
-                        <span id="simTotalOut" class="fw-semibold">&#8377;{{ "{:,.2f}".format(total_payment) }}</span>
+                        <span id="simTotalOut" class="fw-medium cv-num">{{ total_payment|inr }}</span>
                     </div>
-                    <div id="simSavingsRow" class="mt-2 pt-2 border-top small text-success fw-semibold d-none"></div>
+                    <div id="simSavingsRow" class="mt-2 pt-2 border-top small fw-medium text-success d-none"></div>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-<div class="card card-shadow">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center">
-        <span class="fw-semibold">Amortization Repayment Schedule ({{ application.emi_schedule|length }} months)</span>
+<div class="cv-card">
+    <div class="cv-card-header d-flex justify-content-between align-items-center">
+        <span>Amortization Repayment Schedule ({{ application.emi_schedule|length }} months)</span>
         <button class="btn btn-sm btn-outline-secondary" type="button"
                 data-bs-toggle="collapse" data-bs-target="#amortizationCollapse"
                 aria-expanded="true" aria-controls="amortizationCollapse">
@@ -351,82 +327,11 @@
         </button>
     </div>
     <div id="amortizationCollapse" class="collapse show">
-        <div class="card-body p-0">
-            {% if application.emi_schedule %}
-                {{ emi_schedule_table(application.emi_schedule) }}
-            {% else %}
-                <p class="text-muted p-4 mb-0">No repayment schedule generated.</p>
-            {% endif %}
-        </div>
+        {% if application.emi_schedule %}
+            {{ emi_schedule_table(application.emi_schedule) }}
+        {% else %}
+            <div class="cv-card-body text-muted small">No repayment schedule generated.</div>
+        {% endif %}
     </div>
 </div>
-
-<script>
-(function () {
-    const amountEl = document.getElementById("simAmount");
-    const tenureEl = document.getElementById("simTenure");
-    const prepayEl = document.getElementById("simPrepay");
-    if (!amountEl || !tenureEl || !prepayEl) return;
-
-    const amountLbl = document.getElementById("simAmountLabel");
-    const tenureLbl = document.getElementById("simTenureLabel");
-    const prepayLbl = document.getElementById("simPrepayLabel");
-    const rateOut = document.getElementById("simRateOut");
-    const emiOut = document.getElementById("simEmiOut");
-    const interestOut = document.getElementById("simInterestOut");
-    const totalOut = document.getElementById("simTotalOut");
-    const savingsRow = document.getElementById("simSavingsRow");
-    const appId = {{ application.id }};
-    let debounceTimer = null;
-
-    function fmtINR(num, decimals) {
-        return "\u20b9" + Number(num).toLocaleString("en-IN", {
-            minimumFractionDigits: decimals,
-            maximumFractionDigits: decimals
-        });
-    }
-
-    async function runSimulation() {
-        const payload = {
-            application_id: appId,
-            amount: Number(amountEl.value),
-            tenure_months: Number(tenureEl.value),
-            monthly_prepayment: Number(prepayEl.value)
-        };
-        try {
-            const resp = await fetch("/api/emi/simulate", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            });
-            if (!resp.ok) return;
-            const data = await resp.json();
-            rateOut.textContent = Number(data.annual_rate).toFixed(2) + "% p.a.";
-            emiOut.textContent = fmtINR(data.monthly_emi, 2);
-            interestOut.textContent = fmtINR(data.total_interest, 2);
-            totalOut.textContent = fmtINR(data.total_payment, 2);
-            if (data.interest_saved > 0) {
-                savingsRow.textContent =
-                    "Prepayment saves " + fmtINR(data.interest_saved, 2) +
-                    " in interest and closes loan " + data.months_saved + " month(s) early!";
-                savingsRow.classList.remove("d-none");
-            } else {
-                savingsRow.classList.add("d-none");
-            }
-        } catch (_err) {}
-    }
-
-    function onSlide() {
-        amountLbl.textContent = fmtINR(amountEl.value, 0);
-        tenureLbl.textContent = tenureEl.value + " months";
-        prepayLbl.textContent = fmtINR(prepayEl.value, 0) + " / mo";
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(runSimulation, 120);
-    }
-
-    amountEl.addEventListener("input", onSlide);
-    tenureEl.addEventListener("input", onSlide);
-    prepayEl.addEventListener("input", onSlide);
-})();
-</script>
 {% endblock %}

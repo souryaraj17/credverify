@@ -1,0 +1,962 @@
+/* CredVerify Institutional Design System
+ * Retail-Bank / Public-Sector Financial Portal Theme
+ * Built as a lightweight variable layer over Bootstrap 5.
+ */
+
+:root {
+    /* Core Brand & Neutral Palette */
+    --cv-navy: #12355B;
+    --cv-navy-hover: #0E2A48;
+    --cv-navy-active: #091D33;
+    --cv-navy-soft: #EBF1F6;
+    --cv-accent: #8C6D32;
+    --cv-accent-soft: #FBF7EE;
+
+    --cv-bg: #F5F7FA;
+    --cv-surface: #FFFFFF;
+    --cv-surface-subtle: #F8FAFC;
+    --cv-table-header: #F1F5F9;
+    --cv-table-stripe: #FAFBFD;
+    --cv-table-hover: #F1F5F9;
+
+    --cv-text: #1E293B;
+    --cv-text-muted: #475569;
+    --cv-text-subtle: #64748B;
+    --cv-border: #CBD5E1;
+    --cv-border-light: #DDE3EC;
+
+    /* Muted Semantic Status Tokens (WCAG AA compliant) */
+    --cv-status-approved-bg: #ECFDF5;
+    --cv-status-approved-text: #166534;
+    --cv-status-approved-border: #BBF7D0;
+
+    --cv-status-review-bg: #FFFBEB;
+    --cv-status-review-text: #92400E;
+    --cv-status-review-border: #FDE68A;
+
+    --cv-status-escalated-bg: #FFF7ED;
+    --cv-status-escalated-text: #9A3412;
+    --cv-status-escalated-border: #FED7AA;
+
+    --cv-status-rejected-bg: #FEF2F2;
+    --cv-status-rejected-text: #991B1B;
+    --cv-status-rejected-border: #FECACA;
+
+    --cv-status-neutral-bg: #F1F5F9;
+    --cv-status-neutral-text: #334155;
+    --cv-status-neutral-border: #CBD5E1;
+
+    /* Typography & Layout */
+    --cv-font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --cv-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --cv-radius: 5px;
+    --cv-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --cv-transition: 150ms ease;
+
+    /* Bootstrap 5 Variable Overrides */
+    --bs-body-font-family: var(--cv-font-sans);
+    --bs-body-font-size: 1rem;
+    --bs-body-line-height: 1.55;
+    --bs-body-color: var(--cv-text);
+    --bs-body-bg: var(--cv-bg);
+    --bs-primary: var(--cv-navy);
+    --bs-primary-rgb: 18, 53, 91;
+    --bs-link-color: var(--cv-navy);
+    --bs-link-hover-color: var(--cv-navy-hover);
+    --bs-border-color: var(--cv-border-light);
+    --bs-border-radius: var(--cv-radius);
+}
+
+/* Base & Accessibility */
+html {
+    font-size: 16px;
+}
+
+body {
+    font-family: var(--cv-font-sans);
+    background-color: var(--cv-bg);
+    color: var(--cv-text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: var(--cv-navy);
+    transition: color var(--cv-transition);
+}
+
+a:hover {
+    color: var(--cv-navy-hover);
+}
+
+:focus-visible {
+    outline: 2px solid var(--cv-navy);
+    outline-offset: 2px;
+}
+
+.skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    background: var(--cv-navy);
+    color: #FFFFFF;
+    padding: 0.5rem 1rem;
+    z-index: 1080;
+    font-weight: 500;
+}
+
+.skip-link:focus {
+    left: 0.5rem;
+    top: 0.5rem;
+}
+
+/* Tabular Numerals for Financial Data */
+.cv-num,
+.table .text-end {
+    font-variant-numeric: tabular-nums;
+}
+
+.cv-mono {
+    font-family: var(--cv-font-mono);
+    font-size: 0.85em;
+}
+
+/* Top Institutional Bar & Accent Strip */
+.cv-top-strip {
+    height: 3px;
+    background-color: var(--cv-accent);
+}
+
+.cv-navbar {
+    background-color: var(--cv-navy);
+    border-bottom: 1px solid var(--cv-navy-active);
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+}
+
+.cv-navbar .navbar-brand {
+    color: #FFFFFF;
+    font-weight: 600;
+    font-size: 1.075rem;
+    letter-spacing: 0.01em;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.cv-brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+    color: #FFFFFF;
+}
+
+.cv-portal-tag {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #CBD5E1;
+    border-left: 1px solid rgba(255, 255, 255, 0.25);
+    padding-left: 0.65rem;
+    margin-left: 0.2rem;
+}
+
+.cv-navbar .nav-link {
+    color: rgba(255, 255, 255, 0.84);
+    font-size: 0.925rem;
+    font-weight: 500;
+    padding: 0.4rem 0.75rem;
+    border-radius: 4px;
+    transition: background-color var(--cv-transition), color var(--cv-transition);
+}
+
+.cv-navbar .nav-link:hover,
+.cv-navbar .nav-link:focus {
+    color: #FFFFFF;
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.cv-navbar .nav-link.active {
+    color: #FFFFFF;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.cv-user-meta {
+    color: #E2E8F0;
+    font-size: 0.875rem;
+    line-height: 1.25;
+}
+
+.cv-user-role {
+    color: #CBD5E1;
+    font-size: 0.75rem;
+}
+
+/* Main Shell & Officer Sidebar Layout */
+.cv-main {
+    flex: 1 0 auto;
+}
+
+.cv-officer-shell {
+    display: flex;
+    flex: 1 0 auto;
+    min-height: 0;
+}
+
+.cv-sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    background-color: var(--cv-surface);
+    border-right: 1px solid var(--cv-border-light);
+    padding: 1.25rem 0.75rem;
+}
+
+.cv-sidebar-heading {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cv-text-subtle);
+    padding: 0 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+.cv-sidebar-nav .nav-link {
+    color: var(--cv-text);
+    font-size: 0.9rem;
+    font-weight: 500;
+    padding: 0.5rem 0.75rem;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.2rem;
+    transition: background-color var(--cv-transition), color var(--cv-transition);
+}
+
+.cv-sidebar-nav .nav-link:hover {
+    background-color: var(--cv-surface-subtle);
+    color: var(--cv-navy);
+}
+
+.cv-sidebar-nav .nav-link.active {
+    background-color: var(--cv-navy-soft);
+    color: var(--cv-navy);
+    font-weight: 600;
+}
+
+.cv-officer-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 1.5rem 1.75rem 2.25rem;
+}
+
+@media (max-width: 991.98px) {
+    .cv-officer-shell {
+        flex-direction: column;
+    }
+
+    .cv-sidebar {
+        width: 100%;
+        border-right: 0;
+        border-bottom: 1px solid var(--cv-border-light);
+        padding: 0.75rem 1rem;
+    }
+
+    .cv-sidebar-nav {
+        flex-direction: row !important;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .cv-officer-content {
+        padding: 1.25rem 1rem 2rem;
+    }
+}
+
+/* Breadcrumbs & Page Headers */
+.cv-breadcrumb {
+    font-size: 0.84rem;
+    margin-bottom: 0.75rem;
+}
+
+.cv-breadcrumb .breadcrumb-item + .breadcrumb-item::before {
+    color: var(--cv-text-subtle);
+}
+
+.cv-breadcrumb a {
+    color: var(--cv-text-muted);
+    text-decoration: none;
+}
+
+.cv-breadcrumb a:hover {
+    color: var(--cv-navy);
+    text-decoration: underline;
+}
+
+.cv-page-header {
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid var(--cv-border-light);
+}
+
+.cv-page-title {
+    font-size: 1.45rem;
+    font-weight: 600;
+    color: var(--cv-text);
+    margin-bottom: 0.2rem;
+    line-height: 1.3;
+}
+
+.cv-page-subtitle {
+    font-size: 0.92rem;
+    color: var(--cv-text-muted);
+    margin-bottom: 0;
+}
+
+/* Cards */
+.cv-card {
+    background-color: var(--cv-surface);
+    border: 1px solid var(--cv-border-light);
+    border-radius: var(--cv-radius);
+    box-shadow: var(--cv-shadow-xs);
+}
+
+.cv-card-header {
+    background-color: var(--cv-surface);
+    border-bottom: 1px solid var(--cv-border-light);
+    padding: 0.8rem 1.15rem;
+    font-weight: 600;
+    font-size: 0.96rem;
+    color: var(--cv-text);
+}
+
+.cv-card-body {
+    padding: 1.15rem;
+}
+
+.cv-card-danger {
+    border-color: var(--cv-status-rejected-border);
+}
+
+.cv-card-danger > .cv-card-header {
+    background-color: var(--cv-status-rejected-bg);
+    color: var(--cv-status-rejected-text);
+    border-bottom-color: var(--cv-status-rejected-border);
+}
+
+/* Metric Summary Boxes */
+.cv-metric-box {
+    background-color: var(--cv-surface);
+    border: 1px solid var(--cv-border-light);
+    border-radius: var(--cv-radius);
+    padding: 0.85rem 1rem;
+    height: 100%;
+    transition: border-color var(--cv-transition), background-color var(--cv-transition);
+}
+
+.cv-metric-link {
+    text-decoration: none;
+    color: inherit;
+    display: block;
+    height: 100%;
+}
+
+.cv-metric-link:hover .cv-metric-box {
+    border-color: var(--cv-navy);
+    background-color: var(--cv-surface-subtle);
+}
+
+.cv-metric-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--cv-text-muted);
+    margin-bottom: 0.25rem;
+}
+
+.cv-metric-value {
+    font-size: 1.35rem;
+    font-weight: 600;
+    color: var(--cv-text);
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.cv-metric-note {
+    font-size: 0.78rem;
+    color: var(--cv-text-subtle);
+    margin-top: 0.2rem;
+}
+
+.cv-metric-primary .cv-metric-value {
+    color: var(--cv-navy);
+}
+
+.cv-metric-approved .cv-metric-label,
+.cv-metric-approved .cv-metric-value {
+    color: var(--cv-status-approved-text);
+}
+
+.cv-metric-review .cv-metric-label,
+.cv-metric-review .cv-metric-value {
+    color: var(--cv-status-review-text);
+}
+
+.cv-metric-escalated .cv-metric-label,
+.cv-metric-escalated .cv-metric-value {
+    color: var(--cv-status-escalated-text);
+}
+
+.cv-metric-rejected .cv-metric-label,
+.cv-metric-rejected .cv-metric-value {
+    color: var(--cv-status-rejected-text);
+}
+
+/* Buttons (Solid Primary, Outlined Secondary, Plain Danger) */
+.btn {
+    border-radius: 4px;
+    font-weight: 500;
+    transition: background-color var(--cv-transition), border-color var(--cv-transition), color var(--cv-transition);
+}
+
+.btn-primary {
+    background-color: var(--cv-navy);
+    border-color: var(--cv-navy);
+    color: #FFFFFF;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    background-color: var(--cv-navy-hover);
+    border-color: var(--cv-navy-hover);
+    color: #FFFFFF;
+}
+
+.btn-primary:active {
+    background-color: var(--cv-navy-active) !important;
+    border-color: var(--cv-navy-active) !important;
+}
+
+.btn-outline-secondary {
+    color: var(--cv-text);
+    border-color: var(--cv-border);
+    background-color: var(--cv-surface);
+}
+
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus {
+    background-color: var(--cv-surface-subtle);
+    border-color: var(--cv-navy);
+    color: var(--cv-navy);
+}
+
+.btn-outline-primary {
+    color: var(--cv-navy);
+    border-color: var(--cv-navy);
+    background-color: var(--cv-surface);
+}
+
+.btn-outline-primary:hover,
+.btn-outline-primary:focus {
+    background-color: var(--cv-navy);
+    border-color: var(--cv-navy);
+    color: #FFFFFF;
+}
+
+.btn-danger {
+    background-color: var(--cv-status-rejected-text);
+    border-color: var(--cv-status-rejected-text);
+    color: #FFFFFF;
+}
+
+.btn-danger:hover,
+.btn-danger:focus {
+    background-color: #7F1D1D;
+    border-color: #7F1D1D;
+}
+
+.btn-outline-danger {
+    color: var(--cv-status-rejected-text);
+    border-color: var(--cv-status-rejected-border);
+    background-color: var(--cv-surface);
+}
+
+.btn-outline-danger:hover,
+.btn-outline-danger:focus {
+    background-color: var(--cv-status-rejected-bg);
+    border-color: var(--cv-status-rejected-text);
+    color: var(--cv-status-rejected-text);
+}
+
+/* Status Pills */
+.cv-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.22rem 0.55rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.25;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.cv-badge-approved {
+    background-color: var(--cv-status-approved-bg);
+    color: var(--cv-status-approved-text);
+    border-color: var(--cv-status-approved-border);
+}
+
+.cv-badge-review {
+    background-color: var(--cv-status-review-bg);
+    color: var(--cv-status-review-text);
+    border-color: var(--cv-status-review-border);
+}
+
+.cv-badge-escalated {
+    background-color: var(--cv-status-escalated-bg);
+    color: var(--cv-status-escalated-text);
+    border-color: var(--cv-status-escalated-border);
+}
+
+.cv-badge-rejected {
+    background-color: var(--cv-status-rejected-bg);
+    color: var(--cv-status-rejected-text);
+    border-color: var(--cv-status-rejected-border);
+}
+
+.cv-badge-neutral {
+    background-color: var(--cv-status-neutral-bg);
+    color: var(--cv-status-neutral-text);
+    border-color: var(--cv-status-neutral-border);
+}
+
+.cv-badge-navy {
+    background-color: var(--cv-navy-soft);
+    color: var(--cv-navy);
+    border-color: #C7D7E8;
+}
+
+/* Alerts & Notices */
+.cv-alert {
+    border-radius: var(--cv-radius);
+    border-width: 1px;
+    font-size: 0.92rem;
+}
+
+.cv-alert-success {
+    background-color: var(--cv-status-approved-bg);
+    color: var(--cv-status-approved-text);
+    border-color: var(--cv-status-approved-border);
+}
+
+.cv-alert-warning {
+    background-color: var(--cv-status-review-bg);
+    color: var(--cv-status-review-text);
+    border-color: var(--cv-status-review-border);
+}
+
+.cv-alert-danger {
+    background-color: var(--cv-status-rejected-bg);
+    color: var(--cv-status-rejected-text);
+    border-color: var(--cv-status-rejected-border);
+}
+
+.cv-alert-info {
+    background-color: var(--cv-navy-soft);
+    color: var(--cv-navy);
+    border-color: #C7D7E8;
+}
+
+/* Tables */
+.cv-table {
+    margin-bottom: 0;
+    font-size: 0.91rem;
+    border-color: var(--cv-border-light);
+}
+
+.cv-table thead th {
+    background-color: var(--cv-table-header);
+    color: var(--cv-text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--cv-border);
+    padding: 0.65rem 0.75rem;
+    white-space: nowrap;
+}
+
+.cv-table tbody td {
+    padding: 0.65rem 0.75rem;
+    vertical-align: middle;
+    border-color: var(--cv-border-light);
+}
+
+.cv-table-dense {
+    font-size: 0.875rem;
+}
+
+.cv-table-dense thead th,
+.cv-table-dense tbody td {
+    padding: 0.55rem 0.65rem;
+}
+
+.cv-table-hover tbody tr:hover {
+    background-color: var(--cv-table-hover);
+}
+
+.cv-table-striped tbody tr:nth-of-type(odd) > * {
+    --bs-table-bg-type: var(--cv-table-stripe);
+}
+
+.cv-row-breached > * {
+    background-color: #FEF7F7 !important;
+}
+
+.cv-row-escalated > * {
+    background-color: #FFFBF5 !important;
+}
+
+.cv-row-mismatch > * {
+    background-color: var(--cv-status-rejected-bg) !important;
+}
+
+.cv-sort-indicator {
+    color: var(--cv-text-subtle);
+    font-size: 0.72rem;
+    margin-left: 0.2rem;
+}
+
+/* Scrollable Sticky-Header Schedule Table */
+.cv-schedule-scroll {
+    max-height: 440px;
+    overflow-y: auto;
+    border-top: 1px solid var(--cv-border-light);
+}
+
+.cv-schedule-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--cv-border);
+}
+
+/* Forms */
+.form-label {
+    font-weight: 500;
+    font-size: 0.9rem;
+    color: var(--cv-text);
+    margin-bottom: 0.35rem;
+}
+
+.cv-required {
+    color: var(--cv-status-rejected-text);
+    font-weight: 600;
+}
+
+.form-control,
+.form-select {
+    border-color: var(--cv-border);
+    border-radius: 4px;
+    font-size: 0.95rem;
+    color: var(--cv-text);
+    transition: border-color var(--cv-transition), box-shadow var(--cv-transition);
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: var(--cv-navy);
+    box-shadow: 0 0 0 0.2rem rgba(18, 53, 91, 0.16);
+}
+
+.form-text {
+    font-size: 0.8rem;
+    color: var(--cv-text-subtle);
+}
+
+.form-range::-webkit-slider-thumb {
+    background-color: var(--cv-navy);
+}
+
+.form-range::-moz-range-thumb {
+    background-color: var(--cv-navy);
+}
+
+/* Vertical Stepper Timeline */
+.cv-stepper {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.cv-stepper-item {
+    position: relative;
+    padding-left: 2.1rem;
+    padding-bottom: 1.25rem;
+}
+
+.cv-stepper-item:last-child {
+    padding-bottom: 0;
+}
+
+.cv-stepper-item::before {
+    content: "";
+    position: absolute;
+    left: 0.65rem;
+    top: 1.45rem;
+    bottom: 0;
+    width: 2px;
+    background-color: var(--cv-border-light);
+}
+
+.cv-stepper-item:last-child::before {
+    display: none;
+}
+
+.cv-stepper-dot {
+    position: absolute;
+    left: 0;
+    top: 0.1rem;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 50%;
+    border: 2px solid var(--cv-border);
+    background-color: var(--cv-surface);
+    color: var(--cv-text-subtle);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.cv-stepper-item.is-completed::before {
+    background-color: var(--cv-status-approved-border);
+}
+
+.cv-stepper-item.is-completed .cv-stepper-dot {
+    background-color: var(--cv-status-approved-bg);
+    border-color: var(--cv-status-approved-text);
+    color: var(--cv-status-approved-text);
+}
+
+.cv-stepper-item.is-active .cv-stepper-dot {
+    background-color: var(--cv-navy);
+    border-color: var(--cv-navy);
+    color: #FFFFFF;
+}
+
+.cv-stepper-item.is-rejected .cv-stepper-dot {
+    background-color: var(--cv-status-rejected-bg);
+    border-color: var(--cv-status-rejected-text);
+    color: var(--cv-status-rejected-text);
+}
+
+.cv-stepper-title {
+    font-weight: 600;
+    font-size: 0.94rem;
+    color: var(--cv-text);
+}
+
+.cv-stepper-desc {
+    font-size: 0.85rem;
+    color: var(--cv-text-muted);
+    margin-top: 0.15rem;
+}
+
+/* Rate Breakdown Equation Strip */
+.cv-rate-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.5rem;
+}
+
+.cv-rate-cell {
+    background-color: var(--cv-surface-subtle);
+    border: 1px solid var(--cv-border-light);
+    border-radius: 4px;
+    padding: 0.6rem 0.85rem;
+    min-width: 128px;
+}
+
+.cv-rate-cell-final {
+    background-color: var(--cv-navy-soft);
+    border-color: var(--cv-navy);
+}
+
+.cv-rate-op {
+    display: inline-flex;
+    align-items: center;
+    font-weight: 600;
+    color: var(--cv-text-subtle);
+    padding: 0 0.15rem;
+}
+
+/* Principal vs Interest Bar & SHAP Bars */
+.cv-split-bar {
+    display: flex;
+    height: 10px;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: var(--cv-border-light);
+}
+
+.cv-split-principal {
+    background-color: var(--cv-navy);
+    height: 100%;
+}
+
+.cv-split-interest {
+    background-color: var(--cv-accent);
+    height: 100%;
+}
+
+.cv-shap-track {
+    height: 6px;
+    border-radius: 3px;
+    background-color: var(--cv-border-light);
+    overflow: hidden;
+}
+
+.cv-shap-up {
+    height: 100%;
+    background-color: var(--cv-status-rejected-text);
+}
+
+.cv-shap-down {
+    height: 100%;
+    background-color: var(--cv-status-approved-text);
+}
+
+/* Simple Risk Score Meter */
+.cv-score-meter {
+    height: 8px;
+    border-radius: 3px;
+    background-color: var(--cv-border-light);
+    overflow: hidden;
+    margin-top: 0.45rem;
+}
+
+.cv-score-fill-low {
+    height: 100%;
+    background-color: var(--cv-status-approved-text);
+}
+
+.cv-score-fill-medium {
+    height: 100%;
+    background-color: var(--cv-status-review-text);
+}
+
+.cv-score-fill-high {
+    height: 100%;
+    background-color: var(--cv-status-escalated-text);
+}
+
+.cv-score-fill-very-high {
+    height: 100%;
+    background-color: var(--cv-status-rejected-text);
+}
+
+/* Officer Detail Tabs */
+.cv-tabs {
+    border-bottom: 1px solid var(--cv-border);
+    gap: 0.25rem;
+}
+
+.cv-tabs .nav-link {
+    color: var(--cv-text-muted);
+    font-weight: 500;
+    font-size: 0.92rem;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    padding: 0.6rem 1rem;
+    transition: color var(--cv-transition), background-color var(--cv-transition);
+}
+
+.cv-tabs .nav-link:hover {
+    color: var(--cv-navy);
+    background-color: var(--cv-surface-subtle);
+}
+
+.cv-tabs .nav-link.active {
+    color: var(--cv-navy);
+    font-weight: 600;
+    background-color: var(--cv-surface);
+    border-color: var(--cv-border);
+    border-bottom-color: var(--cv-surface);
+}
+
+/* Document Preview Frames */
+.cv-doc-preview {
+    max-height: 240px;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    display: block;
+    border: 1px solid var(--cv-border-light);
+    border-radius: 4px;
+    background-color: var(--cv-surface);
+}
+
+.cv-doc-preview-ela {
+    background-color: #111827;
+}
+
+/* Compact Toolbar & Audit Payload Cell */
+.cv-toolbar {
+    background-color: var(--cv-surface);
+    border: 1px solid var(--cv-border-light);
+    border-radius: var(--cv-radius);
+    padding: 0.65rem 0.9rem;
+}
+
+.cv-payload-cell {
+    max-width: 280px;
+    word-break: break-word;
+}
+
+.cv-subnote {
+    font-size: 0.76rem;
+    color: var(--cv-text-subtle);
+}
+
+/* Key-Value Definition List */
+.cv-dl dt {
+    color: var(--cv-text-muted);
+    font-weight: 500;
+    font-size: 0.88rem;
+}
+
+.cv-dl dd {
+    color: var(--cv-text);
+    font-size: 0.92rem;
+    margin-bottom: 0.6rem;
+}
+
+/* Auth Card */
+.cv-auth-card {
+    max-width: 440px;
+    margin: 1.5rem auto;
+}
+
+/* Footer */
+.cv-footer {
+    background-color: var(--cv-surface);
+    border-top: 1px solid var(--cv-border-light);
+    color: var(--cv-text-muted);
+    font-size: 0.84rem;
+    padding: 0.9rem 0;
+}
